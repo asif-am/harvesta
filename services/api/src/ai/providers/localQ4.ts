@@ -17,7 +17,7 @@ const LOCAL_URL =
 
 const CONFIGURED_MODEL =
   process.env.LOCAL_MODEL_NAME ||
-  'agri-edge-1b:latest';
+  'agri-edge-1.5b:latest';
 
 const TIMEOUT =
   Number(
@@ -71,7 +71,7 @@ async function resolveOllamaModel(): Promise<string> {
     console.warn('[AI/LocalQ4] Could not query Ollama tags:', err);
   }
 
-  const fallbackModel = CONFIGURED_MODEL || 'agri-edge-1b:latest';
+  const fallbackModel = CONFIGURED_MODEL || 'agri-edge-1.5b:latest';
   cachedModelName = fallbackModel;
   return fallbackModel;
 }
@@ -441,13 +441,13 @@ export class LocalQ4Provider
               options: {
                 temperature:
                   request.temperature ??
-                  0.3,
-                top_p: 0.9,
-                repeat_penalty: 1.25,
+                  0.1,
+                top_p: 0.85,
+                repeat_penalty: 1.2,
                 repeat_last_n: 64,
                 num_predict:
                   request.maxOutputTokens ??
-                  1024,
+                  768,
               },
             }),
           },
@@ -543,11 +543,11 @@ export class LocalQ4Provider
               .map((message) => ({ role: message.role, content: message.content })),
           ],
           options: {
-            temperature: request.temperature ?? 0.3,
-            top_p: 0.9,
-            repeat_penalty: 1.25,
+            temperature: request.temperature ?? 0.1,
+            top_p: 0.85,
+            repeat_penalty: 1.2,
             repeat_last_n: 64,
-            num_predict: request.maxOutputTokens ?? 1024,
+            num_predict: request.maxOutputTokens ?? 768,
           },
         }),
       });

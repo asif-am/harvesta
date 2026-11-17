@@ -411,7 +411,7 @@ async function preparePipelineContext(request: AssistantRequest): Promise<Pipeli
 
   const userPrompt = [
     farmContextToPrompt(farmContext, intent.intent, hasHistory, language),
-    formatRagContext(effectiveSources),
+    formatRagContext(effectiveSources, selection.tier === 'local'),
     formatVisionContext(vision),
     `FARMER QUESTION\n===============\n\n${request.message}`.trim(),
   ]
