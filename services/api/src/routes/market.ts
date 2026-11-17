@@ -5,6 +5,7 @@ import {
   getMarketVariationFactors,
   getMarketSummary,
   ingestAgmarknetWebhook,
+  enrichWithMspAndAnomaly,
   GOI_MSP_BENCHMARKS,
 } from '../services/marketService.js';
 
@@ -45,6 +46,7 @@ router.post('/webhook', (req: Request, res: Response) => {
   res.json({
     ok: true,
     ...result,
+    ingestedCount: (result as any).ingestedCount ?? (result as any).upsertedCount,
   });
 });
 
@@ -55,7 +57,8 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
     const category = typeof req.query.category === 'string' ? req.query.category : undefined;
     const query = typeof req.query.q === 'string' ? req.query.q : undefined;
 
-    const rates = await fetchMandiRates({ state, district, category, query });
+    const rawRates = await fetchMandiRates({ state, district, category, query });
+    const rates = rawRates.map(enrichWithMspAndAnomaly);
     res.json({
       ok: true,
       timestamp: new Date().toISOString(),
