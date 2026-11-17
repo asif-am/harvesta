@@ -1,0 +1,14 @@
+{
+  "name": "@farm-ai/validation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/soil.ts",
+  "types": "./src/soil.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2"
+  }
+}

@@ -1,0 +1,28 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+*.log
+
+.vite/
+coverage/
+# Local infrastructure secrets
+infra/docker/.env
+
+# === PHASE 1.8 SECURITY EXCLUSIONS ===
+.env*
+**/.env
+**/.env.*
+!**/.env.example
+data/datasets/
+data/datasets/**/*.parquet
+*.parquet
+data/local_farm_db.json
+data/store/local_farm_db.json
+.archive/
+snapshots/
+scratch/
+tmp/
+*.tmp
