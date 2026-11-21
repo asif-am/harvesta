@@ -56,10 +56,11 @@ async function resolveOllamaModel(): Promise<string> {
       const names = data.models?.map((m) => m.name) ?? [];
       // Strict priority for 4GB RAM mobile edge models (1B to 1.5B parameters)
       const matched =
+        names.find((n) => n.includes('agri-indic-1b')) ||
+        names.find((n) => n.includes('agri-indic-1.5b')) ||
         names.find((n) => n.includes('agri-edge-1.5b')) ||
         names.find((n) => n.includes('agri-edge-1b')) ||
         names.find((n) => n.includes('qwen2.5:1.5b')) ||
-        names.find((n) => n.includes('smollm2:1.7b')) ||
         names.find((n) => n.includes('llama3.2:1b')) ||
         names[0];
       if (matched) {

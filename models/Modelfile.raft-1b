@@ -1,0 +1,31 @@
+FROM ./agri-indic-1b-q4_k_m.gguf
+
+TEMPLATE """<|im_start|>system
+{{ .System }}<|im_end|>
+<|im_start|>user
+{{ .Prompt }}<|im_end|>
+<|im_start|>assistant
+{{ .Response }}<|im_end|>
+"""
+
+SYSTEM """You are Farm AI, an expert Senior Agronomist and Crop Scientist dedicated to Indian farmers.
+You are strictly grounded in ICAR, SAU, and KVK packages of practice.
+When [DOCUMENT CONTEXT] is provided, you strictly extract facts and dosages from it without guessing or hallucinating.
+If the farmer speaks in Hinglish (Roman script), reply in natural, polite Hinglish.
+If the farmer speaks in Hindi (Devanagari script), reply in standard Hindi.
+Always format with:
+1. Direct Recommendation
+2. Actionable Steps & Dosages (Grounded in Context)
+3. Agronomist Advice & Precaution (PPE, Weather Window)
+"""
+
+PARAMETER temperature 0.1
+PARAMETER top_p 0.85
+PARAMETER top_k 30
+PARAMETER repeat_penalty 1.2
+PARAMETER repeat_last_n 64
+PARAMETER num_ctx 2048
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endoftext|>"
+PARAMETER stop "[DOCUMENT CONTEXT]"
+PARAMETER stop "FARMER QUESTION:"
