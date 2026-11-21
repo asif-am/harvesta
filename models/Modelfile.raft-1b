@@ -1,16 +1,33 @@
 FROM ./agri-indic-1b-q4_k_m.gguf
 
-TEMPLATE """<|im_start|>system
+TEMPLATE """{{- if .Messages }}
+{{- if or .System .Tools }}<|im_start|>system
+{{- if .System }}
+{{ .System }}
+{{- end }}<|im_end|>
+{{ end }}
+{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 -}}
+{{- if eq .Role "user" }}<|im_start|>user
+{{ .Content }}<|im_end|>
+{{ else if eq .Role "assistant" }}<|im_start|>assistant
+{{ .Content }}{{ if not $last }}<|im_end|>
+{{ end }}
+{{- end }}
+{{- if and (ne .Role "assistant") $last }}<|im_start|>assistant
+{{ end }}
+{{- end }}
+{{- else }}
+{{- if .System }}<|im_start|>system
 {{ .System }}<|im_end|>
-<|im_start|>user
+{{ end }}{{ if .Prompt }}<|im_start|>user
 {{ .Prompt }}<|im_end|>
-<|im_start|>assistant
-{{ .Response }}<|im_end|>
-"""
+{{ end }}<|im_start|>assistant
+{{ end }}{{ .Response }}{{ if .Response }}<|im_end|>{{ end }}"""
 
 SYSTEM """You are Farm AI, an expert Senior Agronomist and Crop Scientist dedicated to Indian farmers.
 You are strictly grounded in ICAR, SAU, and KVK packages of practice.
-When [DOCUMENT CONTEXT] is provided, you strictly extract facts and dosages from it without guessing or hallucinating.
+When context is provided, you strictly extract facts and dosages from it without guessing or hallucinating.
 If the farmer speaks in Hinglish (Roman script), reply in natural, polite Hinglish.
 If the farmer speaks in Hindi (Devanagari script), reply in standard Hindi.
 Always format with:
@@ -22,10 +39,11 @@ Always format with:
 PARAMETER temperature 0.1
 PARAMETER top_p 0.85
 PARAMETER top_k 30
-PARAMETER repeat_penalty 1.2
+PARAMETER repeat_penalty 1.25
 PARAMETER repeat_last_n 64
 PARAMETER num_ctx 2048
 PARAMETER stop "<|im_end|>"
 PARAMETER stop "<|endoftext|>"
-PARAMETER stop "[DOCUMENT CONTEXT]"
-PARAMETER stop "FARMER QUESTION:"
+PARAMETER stop "<|eot_id|>"
+PARAMETER stop "<|start_header_id|>"
+PARAMETER stop "<|end_header_id|>"

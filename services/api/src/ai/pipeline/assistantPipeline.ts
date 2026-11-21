@@ -137,6 +137,7 @@ function farmContextToPrompt(
   intent: string = 'general_question',
   hasHistory: boolean = false,
   language: SupportedLanguage = 'en',
+  isLocal: boolean = false,
 ): string {
   const isHindi = language === 'hi' || language === 'bho';
   const farm = context.farm || null;
@@ -226,6 +227,9 @@ function farmContextToPrompt(
     lines.push(isHindi ? `- मंडी भाव: ${mandiInfo}` : `- Mandi Rates: ${mandiInfo}`);
   }
 
+  if (isLocal) {
+    return lines.join('\n').trim();
+  }
   const header = isHindi ? '[किसान व खेत का विवरण]' : '[FARM & FIELD DOSSIER]';
   return `${header}\n${lines.join('\n')}`.trim();
 }
@@ -234,8 +238,16 @@ function buildSystemPrompt(
   language: SupportedLanguage,
   intent: string = 'general_question',
   hasHistory: boolean = false,
+  isLocal: boolean = false,
 ): string {
   const isHindi = language === 'hi' || language === 'bho';
+
+  if (isLocal) {
+    if (isHindi) {
+      return `आप Farm AI हैं, भारतीय किसानों के मुख्य कृषि वैज्ञानिक (ICAR एवं KVK मानकों पर आधारित)। किसान के प्रश्न का सीधा, व्यावहारिक व स्वाभाविक उत्तर हिंदी या हिंग्लिश में दें। रासायनिक दवा के नाम, सटीक खुराक (उदा. 1 मिली/लीटर) और जैविक विकल्प अवश्य बताएं।`.trim();
+    }
+    return `You are Farm AI, an expert Senior Agricultural Scientist grounded in ICAR and KVK practices. Answer the farmer directly, concisely, and practically with exact dosages and precautions. Speak strictly in the farmer's language (English or Hinglish).`.trim();
+  }
 
   if (hasHistory) {
     if (isHindi) {
@@ -410,7 +422,7 @@ async function preparePipelineContext(request: AssistantRequest): Promise<Pipeli
   const effectiveSources = selection.tier === 'local' ? sources.slice(0, 2) : sources;
 
   const userPrompt = [
-    farmContextToPrompt(farmContext, intent.intent, hasHistory, language),
+    farmContextToPrompt(farmContext, intent.intent, hasHistory, language, selection.tier === 'local'),
     formatRagContext(effectiveSources, selection.tier === 'local'),
     formatVisionContext(vision),
     `FARMER QUESTION\n===============\n\n${request.message}`.trim(),
@@ -541,12 +553,12 @@ export async function runAssistantPipeline(
   }
 
   const generated = await executeModel(ctx.selection.tier, {
-    systemPrompt: buildSystemPrompt(ctx.language, ctx.intent.intent, ctx.hasHistory),
+    systemPrompt: buildSystemPrompt(ctx.language, ctx.intent.intent, ctx.hasHistory, ctx.selection.tier === 'local'),
     messages: [
       ...ctx.effectiveConversation,
       { role: 'user', content: ctx.userPrompt },
     ],
-    temperature: ctx.selection.tier === 'local' ? 0.3 : 0.2,
+    temperature: ctx.selection.tier === 'local' ? 0.1 : 0.2,
     maxOutputTokens: 1024,
     image: request.image,
     language: ctx.language,
@@ -570,12 +582,12 @@ export async function runAssistantPipelineStream(
   const generated = await executeModelStream(
     ctx.selection.tier,
     {
-      systemPrompt: buildSystemPrompt(ctx.language, ctx.intent.intent, ctx.hasHistory),
+      systemPrompt: buildSystemPrompt(ctx.language, ctx.intent.intent, ctx.hasHistory, ctx.selection.tier === 'local'),
       messages: [
         ...ctx.effectiveConversation,
         { role: 'user', content: ctx.userPrompt },
       ],
-      temperature: ctx.selection.tier === 'local' ? 0.3 : 0.2,
+      temperature: ctx.selection.tier === 'local' ? 0.1 : 0.2,
       maxOutputTokens: 1024,
       image: request.image,
       language: ctx.language,

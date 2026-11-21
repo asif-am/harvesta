@@ -26,3 +26,5 @@ snapshots/
 scratch/
 tmp/
 *.tmp
+*.gguf
+models/*.gguf

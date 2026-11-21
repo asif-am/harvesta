@@ -17,7 +17,7 @@ const LOCAL_URL =
 
 const CONFIGURED_MODEL =
   process.env.LOCAL_MODEL_NAME ||
-  'agri-edge-1.5b:latest';
+  'agri-indic-1b:latest';
 
 const TIMEOUT =
   Number(
@@ -72,7 +72,7 @@ async function resolveOllamaModel(): Promise<string> {
     console.warn('[AI/LocalQ4] Could not query Ollama tags:', err);
   }
 
-  const fallbackModel = CONFIGURED_MODEL || 'agri-edge-1.5b:latest';
+  const fallbackModel = CONFIGURED_MODEL || 'agri-indic-1b:latest';
   cachedModelName = fallbackModel;
   return fallbackModel;
 }
@@ -349,20 +349,22 @@ function generateLocalAgronomyFallback(userPrompt: string, language?: SupportedL
 function cleanRepetitiveSentences(text: string): string {
   const lines = text.split('\n');
   const cleaned: string[] = [];
-  let prevLine = '';
-  let repeatCount = 0;
+  const seenLines = new Set<string>();
+
   for (const line of lines) {
     const trimmed = line.trim();
-    if (trimmed && trimmed === prevLine && trimmed.length > 5) {
-      repeatCount++;
-      if (repeatCount <= 1) {
-        cleaned.push(line);
-      }
-    } else {
-      repeatCount = 0;
-      prevLine = trimmed;
+    if (!trimmed) {
       cleaned.push(line);
+      continue;
     }
+    const normalized = trimmed.replace(/^[\d.*•\-–—)\s]+/, '').toLowerCase();
+    if (normalized.length > 8) {
+      if (seenLines.has(normalized)) {
+        continue;
+      }
+      seenLines.add(normalized);
+    }
+    cleaned.push(line);
   }
   return cleaned.join('\n');
 }
