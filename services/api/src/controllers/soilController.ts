@@ -57,7 +57,7 @@ export const soilController = {
     if (req.auth?.userId) { values.push(req.auth.userId); sql += ` AND owner_farm.owner_id = $${values.length}`; }
 
     const dbTests = await tryDb('Soil GET', () => query(`${sql} ORDER BY s.tested_at DESC`, values));
-    if (dbTests?.length) return res.json({ tests: dbTests });
+    if (dbTests !== null) return res.json({ tests: dbTests });
 
     res.json({ tests: fallbackStore.soil.list(fieldId, farmId, req.auth?.userId) });
   },
@@ -144,8 +144,15 @@ export const soilController = {
     if (fields?.length) farmId = fields[0].farmId || farmId;
     if (!farmId) farmId = fallbackStore.fields.get(data.fieldId, req.auth?.userId)?.farmId;
 
-    if (req.auth?.userId && farmId && !fallbackStore.farms.get(farmId, req.auth.userId)) {
-      throw new ExpressError(404, 'Farm not found or access denied', 'NOT_FOUND');
+    if (req.auth?.userId && farmId) {
+      const dbOwned = await tryDb('Soil POST farm ownership', () =>
+        query<{ id: string }>(`SELECT id FROM farms WHERE id = $1 AND owner_id = $2 LIMIT 1`, [farmId, req.auth!.userId]),
+      );
+      if (dbOwned !== null) {
+        if (!dbOwned.length) throw new ExpressError(404, 'Farm not found or access denied', 'NOT_FOUND');
+      } else if (!fallbackStore.farms.get(farmId, req.auth.userId)) {
+        throw new ExpressError(404, 'Farm not found or access denied', 'NOT_FOUND');
+      }
     }
 
     if (farmId) {

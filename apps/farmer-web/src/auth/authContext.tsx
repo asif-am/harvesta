@@ -1,8 +1,10 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FarmerProfile, AuthContextType } from './types';
 import { useLanguage, type LanguageCode } from '../i18n';
 import { api } from '../api';
 import { clearOfflineData } from '../services/offlineSyncEngine';
+
+export const isClerkEnabled = Boolean(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY?.trim());
 
 export const EMPTY_FARMER: FarmerProfile = {
   id: '',
@@ -121,13 +123,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { setLanguage } = useLanguage();
 
   const [farmer, setFarmer] = useState<FarmerProfile>(() => getInitialProfile());
+  const [authLoading, setAuthLoading] = useState<boolean>(isClerkEnabled);
+  const externalSignOutRef = useRef<(() => Promise<void>) | null>(null);
 
   // Persistent session: active ONLY if logged-in farmer with valid phone & credentials
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       const sessionActive = localStorage.getItem(SESSION_STORAGE_KEY);
       const profile = getInitialProfile();
-      if (sessionActive === 'true' && profile.id && profile.id !== 'guest-farmer' && profile.phone) {
+      if (sessionActive === 'true' && profile.id && profile.id !== 'guest-farmer' && (profile.phone || isClerkEnabled)) {
         return true;
       }
     } catch {
@@ -135,6 +139,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     return false;
   });
+
+  const applyExternalSession = useCallback((profile: FarmerProfile) => {
+    const safeProfile = sanitizeProfileForStorage(profile);
+    setFarmer(safeProfile);
+    setIsAuthenticated(true);
+    try {
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(safeProfile));
+      localStorage.setItem(SESSION_STORAGE_KEY, 'true');
+    } catch {}
+  }, []);
+
+  const clearExternalSession = useCallback(() => {
+    setFarmer(EMPTY_FARMER);
+    setIsAuthenticated(false);
+    try {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {}
+  }, []);
+
+  const registerExternalSignOut = useCallback((fn: (() => Promise<void>) | null) => {
+    externalSignOutRef.current = fn;
+  }, []);
 
   // Sync preferred language with farmer profile
   useEffect(() => {
@@ -329,6 +356,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Explicit user logout: purge auth token and ALL farm/account localStorage & offline cache
   const logout = () => {
+    externalSignOutRef.current?.().catch(() => {});
     api.auth.logout().catch(() => {});
     setFarmer(EMPTY_FARMER);
     setIsAuthenticated(false);
@@ -399,10 +427,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         farmer,
         isAuthenticated,
+        authLoading,
         login,
         register,
         logout,
         updateProfile,
+        setAuthLoading,
+        applyExternalSession,
+        clearExternalSession,
+        registerExternalSignOut,
       }}
     >
       {children}

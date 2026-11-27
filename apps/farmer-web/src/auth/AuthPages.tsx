@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ShieldCheck, Phone } from "lucide-react";
-import { useFarmerAuth } from "./authContext";
+import { SignIn, SignUp } from "@clerk/clerk-react";
+import { isClerkEnabled, useFarmerAuth } from "./authContext";
 import { useLanguage, type LanguageCode } from "../i18n";
 import {
   INDIAN_STATES_DISTRICTS,
@@ -57,6 +58,39 @@ export function LoginPage({
   const [loading, setLoading] = useState(false);
 
   const isEn = language === "en";
+
+  if (isClerkEnabled) {
+    return (
+      <div className="auth-fullpage-container">
+        <div className="auth-card-wrapper">
+          <AuthCardTopbar
+            tagline="Smart Agricultural Intelligence"
+            language={language}
+            onLanguageChange={setLanguage}
+          />
+          <div className="auth-hero-header">
+            <h2>{isEn ? "Farmer Sign In" : "किसान लॉगिन"}</h2>
+          </div>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <SignIn
+              routing="virtual"
+              appearance={{
+                variables: { colorPrimary: "#059669", borderRadius: "10px" },
+                elements: { rootBox: { width: "100%" }, card: { boxShadow: "none", width: "100%" } },
+              }}
+            />
+          </div>
+          <AuthFooterSwitch
+            prompt={isEn ? "New farmer on this device?" : "नया किसान खाता बनाना चाहते हैं?"}
+            actionLabel={isEn ? "Create an account →" : "नया खाता बनाएं →"}
+            onAction={onSwitchToRegister}
+            marginTop="16px"
+            linkStyle={{ fontWeight: "700", color: "#16a34a" }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -200,6 +234,39 @@ export function RegisterPage({
   const [smsNotification, setSmsNotification] = useState("");
 
   const isEn = language === "en";
+
+  if (isClerkEnabled) {
+    return (
+      <div className="auth-fullpage-container">
+        <div className="auth-card-wrapper">
+          <AuthCardTopbar
+            tagline={isEn ? "Farmer Registration" : "किसान पंजीकरण"}
+            language={language}
+            onLanguageChange={setLanguage}
+          />
+          <div className="auth-hero-header">
+            <h2>{isEn ? "Create Farmer Account" : "नया किसान खाता बनाएं"}</h2>
+          </div>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <SignUp
+              routing="virtual"
+              appearance={{
+                variables: { colorPrimary: "#059669", borderRadius: "10px" },
+                elements: { rootBox: { width: "100%" }, card: { boxShadow: "none", width: "100%" } },
+              }}
+            />
+          </div>
+          <AuthFooterSwitch
+            prompt={isEn ? "Already registered?" : "पहले से खाता बना है?"}
+            actionLabel={isEn ? "Sign In →" : "लॉगिन करें →"}
+            onAction={onSwitchToLogin}
+            marginTop="16px"
+            linkStyle={{ fontWeight: "700", color: "#16a34a" }}
+          />
+        </div>
+      </div>
+    );
+  }
   const availableDistricts = state && INDIAN_STATES_DISTRICTS[state] ? INDIAN_STATES_DISTRICTS[state] : [];
   const stepHeader = REGISTER_STEP_HEADERS[step];
 

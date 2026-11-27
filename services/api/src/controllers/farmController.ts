@@ -30,7 +30,9 @@ export const farmController = {
 
   async create(req: Request, res: Response) {
     const data = createFarmSchema.parse(req.body);
-    const ownerId = req.auth?.userId ?? (data.ownerId && data.ownerId !== 'all' ? data.ownerId : 'farmer-primary');
+    const ownerId = req.auth?.userId ?? (process.env.AUTH_REQUIRED === 'true' || process.env.NODE_ENV === 'production'
+      ? resolveOwner(req)
+      : (data.ownerId && data.ownerId !== 'all' ? data.ownerId : 'farmer-primary'));
     const result = await farmRepository.createFarmWithProvisioning({ ...data, ownerId });
 
     res.status(201).json({

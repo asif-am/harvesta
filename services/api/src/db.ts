@@ -23,7 +23,7 @@ export const pool = connectionString
       connectionString,
       max: Number(process.env.DB_POOL_SIZE ?? 10),
       idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: Number(process.env.DB_CONNECTION_TIMEOUT_MS ?? 2_000),
+      connectionTimeoutMillis: Number(process.env.DB_CONNECTION_TIMEOUT_MS ?? 8_000),
       ssl: connectionString.includes('neon.tech')
         ? { rejectUnauthorized: false }
         : undefined,
@@ -86,7 +86,7 @@ export async function checkDatabase(): Promise<boolean> {
   try {
     await Promise.race([
       pool.query('SELECT 1'),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('DB Timeout')), 1500)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DB Timeout')), 5_000)),
     ]);
     lastDbCheckStatus = true;
     dbOfflineUntil = 0;

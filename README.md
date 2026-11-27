@@ -19,7 +19,7 @@ practices and cite the document they came from.
 
 ```bash
 npm install
-cp .env.example .env          # database URL, auth secret, model and weather keys
+cp .env.example .env          # database URL, auth secret, Clerk keys, model and weather keys
 docker compose -f infra/docker/docker-compose.yml up -d postgres
 ```
 

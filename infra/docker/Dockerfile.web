@@ -10,9 +10,11 @@ COPY apps/farmer-web/ ./apps/farmer-web/
 ARG VITE_API_URL=/api/v1
 ARG VITE_AI_SERVICE_URL=/api/v1/assistant
 ARG VITE_SPEECH_URL=/voice
+ARG VITE_CLERK_PUBLISHABLE_KEY=
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_AI_SERVICE_URL=$VITE_AI_SERVICE_URL
 ENV VITE_SPEECH_URL=$VITE_SPEECH_URL
+ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
 
 RUN npm ci --workspace=farmer-web --include-workspace-root
 RUN npm --workspace=farmer-web run build

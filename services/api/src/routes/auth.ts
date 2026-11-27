@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { authController } from '../controllers/authController.js';
+import { requireAuth } from '../middleware/auth.js';
 import { wrapAsync } from '../utils/wrapAsync.js';
 
 const router = Router();
@@ -23,8 +24,10 @@ const registerLimiter = rateLimit({
 
 router.post('/register', registerLimiter, wrapAsync(authController.register));
 router.post('/login', loginLimiter, wrapAsync(authController.login));
+router.post('/clerk-sync', requireAuth, wrapAsync(authController.clerkSync));
+router.get('/me', requireAuth, wrapAsync(authController.me));
 router.post('/logout', authController.logout);
-router.put('/profile', authController.updateProfile);
+router.put('/profile', wrapAsync(authController.updateProfile));
 router.get('/session', authController.session);
 
 export default router;

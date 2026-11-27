@@ -216,6 +216,7 @@ export const fallbackStore = {
   users: {
     findByPhone(phone: string): LocalUser | undefined {
       const clean = phone.replace(/\D/g, '');
+      if (!clean) return undefined;
       return dbCache.users.find((u) => u.phone === clean);
     },
 
@@ -243,7 +244,9 @@ export const fallbackStore = {
         createdAt: now,
         updatedAt: now,
       };
-      const existingIdx = dbCache.users.findIndex((u) => u.phone === cleanPhone);
+      const existingIdx = dbCache.users.findIndex(
+        (u) => (data.id && u.id === data.id) || (cleanPhone.length > 0 && u.phone === cleanPhone),
+      );
       if (existingIdx >= 0) {
         dbCache.users[existingIdx] = user;
       } else {

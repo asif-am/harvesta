@@ -39,12 +39,20 @@ function buildFallbackAdvisory(post: LocalCommunityPost): string {
   return isEn ? match.en : match.hi;
 }
 
+function resolveActorId(req: Request, fallbackCandidate?: string): string {
+  if (req.auth?.userId) return req.auth.userId;
+  if (process.env.AUTH_REQUIRED === 'true' || process.env.NODE_ENV === 'production') {
+    throw new ExpressError(401, 'Authentication required for community actions', 'UNAUTHORIZED');
+  }
+  return fallbackCandidate || '';
+}
+
 export const communityController = {
   list(req: Request, res: Response) {
     const category = typeof req.query.category === 'string' ? req.query.category : undefined;
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const tab = typeof req.query.tab === 'string' ? req.query.tab : undefined;
-    const currentUserId = (req as any).user?.id || (req.query.farmerId as string) || '';
+    const currentUserId = req.auth?.userId || (req.query.farmerId as string) || '';
 
     const posts = fallbackStore.community.list(category, search, tab).map((p) => enrichPost(p, currentUserId));
     res.json({ ok: true, count: posts.length, posts });
@@ -54,20 +62,21 @@ export const communityController = {
     const post = fallbackStore.community.get(extractParam(req.params.id));
     if (!post) throw new ExpressError(404, 'Post not found', 'NOT_FOUND');
 
-    const currentUserId = (req as any).user?.id || (req.query.farmerId as string) || '';
+    const currentUserId = req.auth?.userId || (req.query.farmerId as string) || '';
     res.json({ ok: true, post: enrichPost(post, currentUserId) });
   },
 
   create(req: Request, res: Response) {
     const data = createPostSchema.parse(req.body);
-    const authUser = (req as any).user;
+    const authId = resolveActorId(req, (req.body.authorId as string) || `farmer-${Math.random().toString(36).substring(2, 9)}`);
+    const authProfile = authId ? fallbackStore.users.findById(authId) : undefined;
 
     const newPost = fallbackStore.community.create({
-      authorId: authUser?.id || (req.body.authorId as string) || `farmer-${Math.random().toString(36).substring(2, 9)}`,
-      authorName: data.authorName || authUser?.name || 'Kisan Bhai',
-      authorVillage: data.authorVillage || authUser?.village || '',
-      authorState: data.authorState || authUser?.state || '',
-      authorAvatar: data.authorAvatar || authUser?.avatarIcon || 'farmer',
+      authorId: authId,
+      authorName: data.authorName || authProfile?.name || 'Kisan Bhai',
+      authorVillage: data.authorVillage || authProfile?.village || '',
+      authorState: data.authorState || authProfile?.state || '',
+      authorAvatar: data.authorAvatar || authProfile?.avatarIcon || 'farmer',
       category: data.category as any,
       title: data.title,
       content: data.content,
@@ -81,7 +90,7 @@ export const communityController = {
 
   remove(req: Request, res: Response) {
     const id = extractParam(req.params.id);
-    const authorId = (req as any).user?.id || (req.query.authorId as string) || (req.headers['x-farmer-id'] as string) || '';
+    const authorId = resolveActorId(req, (req.query.authorId as string) || (req.headers['x-farmer-id'] as string) || '');
     if (!fallbackStore.community.delete(id, authorId)) {
       throw new ExpressError(403, 'Unable to delete post. Either post does not exist or you are not authorized.', 'FORBIDDEN');
     }
@@ -94,12 +103,13 @@ export const communityController = {
     if (!post) throw new ExpressError(404, 'Post not found', 'NOT_FOUND');
 
     const data = createCommentSchema.parse(req.body);
-    const authUser = (req as any).user;
+    const authId = resolveActorId(req, (req.body.authorId as string) || `farmer-${Math.random().toString(36).substring(2, 9)}`);
+    const authProfile = authId ? fallbackStore.users.findById(authId) : undefined;
 
     const comment = fallbackStore.community.addComment(id, {
-      authorId: authUser?.id || (req.body.authorId as string) || `farmer-${Math.random().toString(36).substring(2, 9)}`,
-      authorName: data.authorName || authUser?.name || 'Kisan Mitra',
-      authorAvatar: data.authorAvatar || authUser?.avatarIcon || (data.isAgronomist ? 'expert' : 'farmer'),
+      authorId: authId,
+      authorName: data.authorName || authProfile?.name || 'Kisan Mitra',
+      authorAvatar: data.authorAvatar || authProfile?.avatarIcon || (data.isAgronomist ? 'expert' : 'farmer'),
       content: data.content,
       isAgronomist: Boolean(data.isAgronomist),
     });
@@ -111,7 +121,7 @@ export const communityController = {
   removeComment(req: Request, res: Response) {
     const postId = extractParam(req.params.postId);
     const commentId = extractParam(req.params.commentId);
-    const authorId = (req as any).user?.id || (req.query.authorId as string) || (req.headers['x-farmer-id'] as string) || '';
+    const authorId = resolveActorId(req, (req.query.authorId as string) || (req.headers['x-farmer-id'] as string) || '');
     if (!fallbackStore.community.deleteComment(postId, commentId, authorId)) {
       throw new ExpressError(403, 'Unable to delete comment. Either not found or you are not authorized.', 'FORBIDDEN');
     }
@@ -120,7 +130,7 @@ export const communityController = {
 
   toggleLike(req: Request, res: Response) {
     const id = extractParam(req.params.id);
-    const farmerId = (req as any).user?.id || req.body.farmerId || (req.headers['x-farmer-id'] as string) || 'guest-farmer';
+    const farmerId = resolveActorId(req, req.body.farmerId || (req.headers['x-farmer-id'] as string) || 'guest-farmer');
     const result = fallbackStore.community.toggleLike(id, farmerId);
     if (!result) throw new ExpressError(404, 'Post not found', 'NOT_FOUND');
     res.json({ ok: true, likes: result.likes, isLiked: result.isLiked });

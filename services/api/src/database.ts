@@ -27,12 +27,48 @@ export async function initializeDatabase() {
   await query(`
     CREATE TABLE IF NOT EXISTS auth_users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      phone TEXT NOT NULL UNIQUE,
-      pin_hash TEXT NOT NULL,
+      clerk_id TEXT UNIQUE,
+      phone TEXT UNIQUE,
+      email TEXT,
+      pin_hash TEXT,
+      name TEXT DEFAULT '',
+      village TEXT DEFAULT '',
+      district TEXT DEFAULT '',
+      state TEXT DEFAULT '',
+      land_area_acres DOUBLE PRECISION DEFAULT 0,
+      primary_crop TEXT DEFAULT '',
+      soil_type TEXT DEFAULT 'Alluvial Soil',
+      irrigation_source TEXT DEFAULT 'Tube Well / Borewell',
+      preferred_language TEXT DEFAULT 'en',
+      avatar_icon TEXT DEFAULT 'farmer',
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
   `);
+
+  await query(`
+    ALTER TABLE auth_users
+      ADD COLUMN IF NOT EXISTS clerk_id TEXT,
+      ADD COLUMN IF NOT EXISTS email TEXT,
+      ADD COLUMN IF NOT EXISTS name TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS village TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS district TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS state TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS land_area_acres DOUBLE PRECISION DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS primary_crop TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS soil_type TEXT DEFAULT 'Alluvial Soil',
+      ADD COLUMN IF NOT EXISTS irrigation_source TEXT DEFAULT 'Tube Well / Borewell',
+      ADD COLUMN IF NOT EXISTS preferred_language TEXT DEFAULT 'en',
+      ADD COLUMN IF NOT EXISTS avatar_icon TEXT DEFAULT 'farmer';
+  `);
+
+  await query(`
+    ALTER TABLE auth_users
+      ALTER COLUMN phone DROP NOT NULL,
+      ALTER COLUMN pin_hash DROP NOT NULL;
+  `);
+
+  await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_users_clerk_id ON auth_users(clerk_id) WHERE clerk_id IS NOT NULL;`);
 
   // ---------------------------------------------------------
   // OFFLINE SYNC / IDEMPOTENCY
@@ -40,7 +76,7 @@ export async function initializeDatabase() {
   await query(`
     CREATE TABLE IF NOT EXISTS sync_operations (
       operation_id UUID PRIMARY KEY,
-      user_id UUID NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
       entity TEXT NOT NULL CHECK (entity IN ('farm','field','crop','soil')),
       entity_id UUID NOT NULL,
       operation TEXT NOT NULL CHECK (operation IN ('upsert','delete')),
@@ -48,6 +84,14 @@ export async function initializeDatabase() {
       client_updated_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+  await query(`
+    DO $$
+    BEGIN
+      ALTER TABLE sync_operations DROP CONSTRAINT IF EXISTS sync_operations_user_id_fkey;
+      ALTER TABLE sync_operations ALTER COLUMN user_id TYPE TEXT USING user_id::text;
+    EXCEPTION WHEN others THEN NULL;
+    END $$;
   `);
   await query(`CREATE INDEX IF NOT EXISTS idx_sync_operations_user_created ON sync_operations(user_id, created_at);`);
 
@@ -123,6 +167,8 @@ export async function initializeDatabase() {
       ADD COLUMN IF NOT EXISTS irrigation_type TEXT,
       ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
       ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION,
+      ADD COLUMN IF NOT EXISTS polygon JSONB,
+      ADD COLUMN IF NOT EXISTS perimeter_meters DOUBLE PRECISION,
       ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW(),
       ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
   `);

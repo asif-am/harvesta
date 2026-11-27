@@ -21,8 +21,13 @@ export interface FarmerProfile {
 export interface AuthContextType {
   farmer: FarmerProfile;
   isAuthenticated: boolean;
+  authLoading?: boolean;
   login: (phone: string, pin: string) => Promise<{ ok: boolean; error?: string }>;
   register: (data: { phone: string; pin: string; [key: string]: any }) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   updateProfile: (updates: Partial<FarmerProfile>) => Promise<void>;
+  setAuthLoading?: (loading: boolean) => void;
+  applyExternalSession?: (profile: FarmerProfile) => void;
+  clearExternalSession?: () => void;
+  registerExternalSignOut?: (fn: (() => Promise<void>) | null) => void;
 }

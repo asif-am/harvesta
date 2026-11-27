@@ -18,7 +18,9 @@ import {
   X,
   ChevronRight,
 } from "lucide-react";
+import { UserButton } from "@clerk/clerk-react";
 import { PageHeader, MetricCard } from "../components/CommonUI";
+import { isClerkEnabled } from "../auth/authContext";
 import type { FarmerProfile } from "../auth/types";
 import { languageNames, type LanguageCode, useLanguage } from "../i18n";
 import type { Page } from "../types";
@@ -124,12 +126,13 @@ export function SettingsPage({
               {farmer.primaryCrop || (isHindi ? "फसल दर्ज नहीं" : "Mixed Crops")} ({farmer.landAreaAcres || 0} {t.acresUnit || "Acres"})
             </span>
           </p>
-          <div style={{ marginTop: "12px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <div style={{ marginTop: "12px", display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+            {isClerkEnabled && <UserButton />}
             <span style={HERO_BADGE_STYLE}>
-              <Phone size={13} /> {farmer.phone || "Verified Phone"}
+              <Phone size={13} /> {farmer.phone || "Account Linked"}
             </span>
             <span style={HERO_BADGE_STYLE}>
-              <ShieldCheck size={13} /> {isHindi ? "4-अंकीय सुरक्षित पिन" : "4-Digit PIN Secured"}
+              <ShieldCheck size={13} /> {isClerkEnabled ? "Clerk Secured" : isHindi ? "4-अंकीय सुरक्षित पिन" : "4-Digit PIN Secured"}
             </span>
             <span style={HERO_BADGE_STYLE}>
               <Globe size={13} /> {languageNames[language]}

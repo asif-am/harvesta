@@ -116,6 +116,12 @@ export const api = {
         method: "POST",
         data,
       }),
+    clerkSync: (payload?: Record<string, unknown>) =>
+      request<{ ok: boolean; userId: string; profile?: any; farms?: Farm[] }>(API_URL, "/auth/clerk-sync", {
+        method: "POST",
+        data: payload || {},
+      }),
+    me: () => request<{ ok: boolean; profile?: any }>(API_URL, "/auth/me"),
     updateProfile: (profile: any) =>
       request<{ ok: boolean; profile?: any }>(API_URL, "/auth/profile", { method: "PUT", data: profile }),
     session: () =>

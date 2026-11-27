@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@clerk/backend": "^3.33.1",
     "@farm-ai/shared": "*"
   }
 }

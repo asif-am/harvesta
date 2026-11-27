@@ -8,6 +8,12 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const AI_REQUEST_TIMEOUT_MS = 60_000;
 const AI_LONG_ENDPOINTS = ["/assistant/chat", "/pathology/diagnose", "/soil/ocr"];
 
+let authTokenProvider: (() => Promise<string | null>) | null = null;
+
+export function setAuthTokenProvider(provider: (() => Promise<string | null>) | null): void {
+  authTokenProvider = provider;
+}
+
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
   for (const key of AUTH_KEYS) {
@@ -34,10 +40,11 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 
-apiClient.interceptors.request.use((config) => {
+apiClient.interceptors.request.use(async (config) => {
   config.withCredentials = true;
   const headers = AxiosHeaders.from(config.headers);
-  const token = getAuthToken();
+  const clerkToken = authTokenProvider ? await authTokenProvider().catch(() => null) : null;
+  const token = clerkToken || getAuthToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (!headers.has("Content-Type") && !(config.data instanceof FormData)) {
     headers.set("Content-Type", "application/json");

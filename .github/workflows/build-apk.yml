@@ -53,6 +53,7 @@ jobs:
           VITE_API_URL: ${{ github.event.inputs.api_url || vars.VITE_API_URL || 'http://localhost:4000/api/v1' }}
           VITE_AI_SERVICE_URL: ${{ github.event.inputs.api_url && format('{0}/assistant', github.event.inputs.api_url) || vars.VITE_AI_SERVICE_URL || 'http://localhost:4000/api/v1/assistant' }}
           VITE_SPEECH_URL: ${{ github.event.inputs.speech_url || vars.VITE_SPEECH_URL || 'http://localhost:4109' }}
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY || '' }}
         run: |
           npm run build:packages
           npm run build:web

@@ -40,7 +40,7 @@ const notifyToast = (msg: string) => {
 
 function App() {
   const { language, setLanguage, t } = useLanguage();
-  const { farmer, isAuthenticated, logout } = useFarmerAuth();
+  const { farmer, isAuthenticated, authLoading, logout } = useFarmerAuth();
   const routerNavigate = useNavigate();
   const {
     farms, fields, crops, soilTests, selectedFarmId, selectedFarm, selectedField,
@@ -88,6 +88,10 @@ function App() {
     const match = crops.find((c) => c.farmId === selectedFarmId || farmFieldIds.has(c.fieldId));
     return match?.name || farmer.primaryCrop || undefined;
   }, [crops, fields, selectedFarmId, farmer.primaryCrop]);
+
+  if (authLoading) {
+    return <ViewLoadingSkeleton />;
+  }
 
   if (!isAuthenticated) {
     return (

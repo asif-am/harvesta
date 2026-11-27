@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { HashRouter } from "react-router-dom";
+import { ClerkProvider } from "@clerk/clerk-react";
 import "bootstrap/dist/css/bootstrap.min.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -9,8 +10,11 @@ import "./styles/layout.css";
 import "./styles/views.css";
 import App from "./App";
 import { LanguageProvider } from "./i18n";
-import { AuthProvider } from "./auth/authContext";
+import { AuthProvider, isClerkEnabled } from "./auth/authContext";
+import ClerkAuthBridge from "./auth/ClerkAuthBridge";
 import { FarmDataProvider } from "./context/FarmDataContext";
+
+const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY?.trim() || "";
 
 const root = document.getElementById("root");
 
@@ -18,17 +22,28 @@ if (!root) {
   throw new Error("Root element #root was not found.");
 }
 
+const appTree = (
+  <HashRouter>
+    <LanguageProvider>
+      <AuthProvider>
+        {isClerkEnabled && <ClerkAuthBridge />}
+        <FarmDataProvider>
+          <App />
+        </FarmDataProvider>
+      </AuthProvider>
+    </LanguageProvider>
+  </HashRouter>
+);
+
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
-    <HashRouter>
-      <LanguageProvider>
-        <AuthProvider>
-          <FarmDataProvider>
-            <App />
-          </FarmDataProvider>
-        </AuthProvider>
-      </LanguageProvider>
-    </HashRouter>
+    {clerkPublishableKey ? (
+      <ClerkProvider publishableKey={clerkPublishableKey} afterSignOutUrl="#/dashboard">
+        {appTree}
+      </ClerkProvider>
+    ) : (
+      appTree
+    )}
   </React.StrictMode>,
 );
 

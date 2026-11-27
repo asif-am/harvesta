@@ -34,7 +34,7 @@ export const cropController = {
 
     const sql = `${CROP_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY c.created_at DESC`;
     const dbCrops = await tryDb('Crops GET', () => query(sql, values));
-    if (dbCrops?.length) return res.json({ crops: dbCrops });
+    if (dbCrops !== null) return res.json({ crops: dbCrops });
 
     res.json({ crops: fallbackStore.crops.list(fieldId, farmId, ownerId) });
   },
@@ -70,11 +70,44 @@ export const cropController = {
       if (!targetFarmId) targetFarmId = fallbackStore.fields.get(targetFieldId)?.farmId;
     }
 
-    if (!targetFarmId) targetFarmId = fallbackStore.farms.list(req.auth?.userId)[0]?.id;
-    if (targetFarmId && !targetFieldId) targetFieldId = resolveOrCreateParcel(targetFarmId);
+    if (!targetFarmId) {
+      const dbFarms = req.auth?.userId
+        ? await tryDb('Crops POST default farm lookup', () =>
+            query<{ id: string }>(`SELECT id FROM farms WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 1`, [req.auth!.userId]),
+          )
+        : null;
+      targetFarmId = dbFarms?.[0]?.id ?? fallbackStore.farms.list(req.auth?.userId)[0]?.id;
+    }
 
-    if (req.auth?.userId && targetFarmId && !fallbackStore.farms.get(targetFarmId, req.auth.userId)) {
-      throw new ExpressError(404, 'Target farm not found or access denied', 'NOT_FOUND');
+    if (req.auth?.userId && targetFarmId) {
+      const dbOwned = await tryDb('Crops POST farm ownership', () =>
+        query<{ id: string }>(`SELECT id FROM farms WHERE id = $1 AND owner_id = $2 LIMIT 1`, [targetFarmId, req.auth!.userId]),
+      );
+      if (dbOwned !== null) {
+        if (!dbOwned.length) throw new ExpressError(404, 'Target farm not found or access denied', 'NOT_FOUND');
+      } else if (!fallbackStore.farms.get(targetFarmId, req.auth.userId)) {
+        throw new ExpressError(404, 'Target farm not found or access denied', 'NOT_FOUND');
+      }
+    }
+
+    if (targetFarmId && !targetFieldId) {
+      const dbFields = await tryDb('Crops POST field auto-lookup', () =>
+        query<{ id: string }>(`SELECT id FROM fields WHERE farm_id = $1 ORDER BY created_at ASC LIMIT 1`, [targetFarmId]),
+      );
+      if (dbFields !== null) {
+        if (dbFields.length) {
+          targetFieldId = dbFields[0].id;
+        } else {
+          const createdField = await tryDb('Crops POST parcel create', () =>
+            query<{ id: string }>(
+              `INSERT INTO fields (farm_id, name, area_acres) VALUES ($1, 'Main Parcel', 1.0) RETURNING id`,
+              [targetFarmId],
+            ),
+          );
+          targetFieldId = createdField?.[0]?.id;
+        }
+      }
+      if (!targetFieldId) targetFieldId = resolveOrCreateParcel(targetFarmId);
     }
 
     const inserted = await tryDb('Crops POST', () =>
@@ -117,8 +150,7 @@ export const cropController = {
       ),
     );
 
-    if (existing !== null) {
-      if (!existing.length) throw new ExpressError(404, 'Crop not found', 'NOT_FOUND');
+    if (existing?.length) {
 
       const updates: string[] = [];
       const values: unknown[] = [];

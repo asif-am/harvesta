@@ -99,8 +99,7 @@ export class FarmRepository {
     if (await checkDatabase().catch(() => false)) {
       try {
         const sql = `SELECT ${FARM_COLUMNS} FROM farms ${ownerId ? 'WHERE owner_id = $1' : ''} ORDER BY created_at DESC`;
-        const farms = await query<Farm>(sql, ownerId ? [ownerId] : []);
-        if (farms.length > 0) return farms;
+        return await query<Farm>(sql, ownerId ? [ownerId] : []);
       } catch (err) {
         console.warn('[FarmRepository] listFarms DB query failed, falling back:', err);
       }

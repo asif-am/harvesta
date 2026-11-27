@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { verifyToken as verifyClerkJwt } from '@clerk/backend';
 
 function getSecret(): string {
   const configured = process.env.JWT_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
@@ -13,7 +14,11 @@ function getSecret(): string {
 
 const TOKEN_TTL_SECONDS = Number(process.env.AUTH_TOKEN_TTL_SECONDS || 604800);
 
-export type AuthPrincipal = { userId: string; exp: number };
+export type AuthPrincipal = {
+  userId: string;
+  exp: number;
+  provider?: 'hmac' | 'clerk';
+};
 
 declare global {
   namespace Express {
@@ -62,24 +67,49 @@ export function verifyAuthToken(token: string): AuthPrincipal | null {
   }
 }
 
-export function authenticate(req: Request, _res: Response, next: NextFunction) {
-  let token: string | undefined;
+async function verifyClerkToken(token: string): Promise<AuthPrincipal | null> {
+  const secretKey = process.env.CLERK_SECRET_KEY?.trim();
+  const jwtKey = process.env.CLERK_JWT_KEY?.trim();
+  if ((!secretKey && !jwtKey) || token.split('.').length !== 3) return null;
 
-  // 1. Check HTTP-only cookie first
-  if (req.cookies?.farm_ai_session) {
-    token = req.cookies.farm_ai_session;
+  try {
+    const payload = await verifyClerkJwt(token, {
+      ...(secretKey ? { secretKey } : {}),
+      ...(jwtKey ? { jwtKey } : {}),
+    });
+    if (typeof payload.sub !== 'string' || !payload.sub) return null;
+    const exp = typeof payload.exp === 'number' ? payload.exp : Math.floor(Date.now() / 1000) + 300;
+    return { userId: payload.sub, exp, provider: 'clerk' };
+  } catch {
+    return null;
   }
+}
 
-  // 2. Fall back to Authorization Bearer header
-  if (!token) {
-    const h = req.header('authorization');
-    if (h?.startsWith('Bearer ')) {
-      token = h.slice(7).trim();
+export async function authenticate(req: Request, _res: Response, next: NextFunction) {
+  try {
+    let token: string | undefined;
+
+    if (req.cookies?.farm_ai_session) {
+      token = req.cookies.farm_ai_session;
     }
-  }
 
-  if (token) {
-    req.auth = verifyAuthToken(token) ?? undefined;
+    if (!token) {
+      const h = req.header('authorization');
+      if (h?.startsWith('Bearer ')) {
+        token = h.slice(7).trim();
+      }
+    }
+
+    if (token) {
+      const hmacAuth = verifyAuthToken(token);
+      if (hmacAuth) {
+        req.auth = { ...hmacAuth, provider: 'hmac' };
+      } else {
+        req.auth = (await verifyClerkToken(token)) ?? undefined;
+      }
+    }
+  } catch {
+    req.auth = undefined;
   }
   next();
 }

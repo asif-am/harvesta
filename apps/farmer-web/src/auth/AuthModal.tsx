@@ -1,7 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import {
   Wheat,
-  Phone,
   CheckCircle,
   AlertCircle,
   LogOut,
@@ -40,12 +39,6 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
   // Form states initialized from farmer profile
   const [name, setName] = useState('');
   const [phone, setPhone] = useState(farmer.phone || '');
-  const [isPhoneVerified, setIsPhoneVerified] = useState(Boolean(farmer.phone));
-  const [otpSent, setOtpSent] = useState(false);
-  const [generatedOtp, setGeneratedOtp] = useState('');
-  const [enteredOtp, setEnteredOtp] = useState('');
-  const [otpNotification, setOtpNotification] = useState('');
-
   const [village, setVillage] = useState('');
   const [state, setState] = useState(farmer.state || '');
   const [district, setDistrict] = useState(farmer.district || '');
@@ -55,6 +48,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
   const [irrigation, setIrrigation] = useState('Tube Well / Borewell');
   const [prefLang, setPrefLang] = useState<LanguageCode>(farmer.preferredLanguage || 'en');
   const [errorMsg, setErrorMsg] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Update district options dynamically when state changes
   const availableDistricts = state && INDIAN_STATES_DISTRICTS[state] ? INDIAN_STATES_DISTRICTS[state] : [];
@@ -63,11 +57,6 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
     if (isOpen) {
       setName(farmer.name === 'Guest Farmer' ? '' : farmer.name);
       setPhone(farmer.phone || '');
-      setIsPhoneVerified(Boolean(farmer.phone));
-      setOtpSent(false);
-      setGeneratedOtp('');
-      setEnteredOtp('');
-      setOtpNotification('');
       setVillage(farmer.village || '');
       const initialState = farmer.state && INDIAN_STATES_DISTRICTS[farmer.state] ? farmer.state : '';
       setState(initialState);
@@ -88,43 +77,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
     setDistrict(dists[0] || '');
   };
 
-  const handleSendMobileOtp = () => {
-    setErrorMsg('');
-    const cleanPhone = phone.replace(/\D/g, '');
-    if (cleanPhone.length < 10) {
-      setErrorMsg(isHindi ? 'कृपया 10 अंकों का मान्य मोबाइल नंबर दर्ज करें।' : 'Please enter a valid 10-digit mobile number.');
-      return;
-    }
-    const code = Math.floor(1000 + Math.random() * 9000).toString();
-    setGeneratedOtp(code);
-    setOtpSent(true);
-
-    // Print OTP to browser console instead of frontend banner
-    console.log(
-      `%c[FarmAI SMS Gateway] Phone Verification OTP for +91 ${cleanPhone}: %c${code}`,
-      "color: #15803d; font-weight: bold; font-size: 13px;",
-      "color: #1d4ed8; font-weight: 800; font-size: 16px; background: #eff6ff; padding: 2px 8px; border: 1px solid #93c5fd; border-radius: 4px;"
-    );
-
-    setOtpNotification(
-      isHindi
-        ? `+91 ${cleanPhone} पर सत्यापन कोड भेजा गया। (कृपया ब्राउज़र कंसोल देखें)`
-        : `Verification code sent to +91 ${cleanPhone}. (Please check browser developer console)`
-    );
-  };
-
-  const handleVerifyMobileOtp = () => {
-    setErrorMsg('');
-    if (!enteredOtp.trim() || enteredOtp.trim() !== generatedOtp) {
-      setErrorMsg(isHindi ? 'अमान्य ओटीपी कोड दर्ज किया गया।' : 'Invalid OTP code entered. Please try again.');
-      return;
-    }
-    setIsPhoneVerified(true);
-    setOtpSent(false);
-    setOtpNotification(isHindi ? 'मोबाइल नंबर सफलतापूर्वक सत्यापित हो गया!' : 'Mobile number verified successfully!');
-  };
-
-  const handleSaveProfile = (e: FormEvent) => {
+  const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setErrorMsg(isHindi ? 'कृपया किसान का नाम दर्ज करें' : 'Please enter farmer full name');
@@ -138,8 +91,13 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
     }
 
     const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone && cleanPhone.length < 10) {
+      setErrorMsg(isHindi ? 'कृपया 10 अंकों का मान्य मोबाइल नंबर दर्ज करें।' : 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
 
-    updateProfile({
+    setSaving(true);
+    await updateProfile({
       name: name.trim(),
       phone: cleanPhone || farmer.phone,
       village: village.trim() || 'Farm',
@@ -151,6 +109,7 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
       irrigationSource: irrigation,
       preferredLanguage: prefLang,
     });
+    setSaving(false);
 
     if (prefLang !== language) {
       setLanguage(prefLang);
@@ -199,98 +158,15 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
           autoFocus
         />
 
-        {/* Mobile Number & OTP Verification */}
-        <div style={{
-          background: "#f8fafc",
-          border: "1px solid #e2e8f0",
-          borderRadius: "12px",
-          padding: "12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "13px", fontWeight: 700, color: "#334155", display: 'flex', alignItems: 'center', gap: '5px' }}>
-              <Phone size={14} />
-              <span>{isHindi ? "मोबाइल नंबर सत्यापन (OTP द्वारा)" : "Mobile Phone & OTP Verification"}</span>
-            </span>
-            {isPhoneVerified && (
-              <span style={{ fontSize: "11.5px", fontWeight: 750, color: "#16a34a", background: "#dcfce7", padding: "2px 8px", borderRadius: "9999px", display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                <CheckCircle size={11} />
-                <span>{isHindi ? "सत्यापित" : "Verified"}</span>
-              </span>
-            )}
-          </div>
-
-          <div style={{ display: "flex", gap: "8px" }}>
-            <input
-              type="tel"
-              maxLength={10}
-              placeholder={isHindi ? "10-अंकों का मोबाइल नंबर" : "10-digit mobile number"}
-              value={phone}
-              onChange={(e) => {
-                setPhone(e.target.value.replace(/\D/g, ''));
-                if (isPhoneVerified && e.target.value !== farmer.phone) {
-                  setIsPhoneVerified(false);
-                }
-              }}
-              className="universal-input"
-              style={{ flex: 1 }}
-            />
-            {!isPhoneVerified && (
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                onClick={handleSendMobileOtp}
-                style={{ whiteSpace: "nowrap" }}
-              >
-                {otpSent ? (isHindi ? "पुनः भेजें" : "Resend") : (isHindi ? "ओटीपी भेजें" : "Send OTP")}
-              </Button>
-            )}
-          </div>
-
-          {otpNotification && (
-            <div style={{
-              fontSize: "12px",
-              fontWeight: 600,
-              color: isPhoneVerified ? "#15803d" : "#0369a1",
-              background: isPhoneVerified ? "#dcfce7" : "#e0f2fe",
-              padding: "6px 10px",
-              borderRadius: "6px",
-            }}>
-              {otpNotification}
-            </div>
-          )}
-
-          {otpSent && !isPhoneVerified && (
-            <div style={{ display: "flex", gap: "8px", marginTop: "2px" }}>
-              <input
-                type="text"
-                maxLength={4}
-                placeholder="• • • •"
-                value={enteredOtp}
-                onChange={(e) => setEnteredOtp(e.target.value.replace(/\D/g, ''))}
-                className="universal-input"
-                style={{
-                  width: "110px",
-                  textAlign: "center",
-                  letterSpacing: "4px",
-                  fontWeight: 700,
-                  fontSize: "16px",
-                }}
-              />
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={handleVerifyMobileOtp}
-              >
-                {isHindi ? "सत्यापित करें" : "Verify OTP"}
-              </Button>
-            </div>
-          )}
-        </div>
+        {/* Mobile Number */}
+        <Input
+          label={isHindi ? "मोबाइल नंबर (Mobile Phone)" : "Mobile Phone Number"}
+          type="tel"
+          maxLength={10}
+          placeholder={isHindi ? "10-अंकों का मोबाइल नंबर" : "10-digit mobile number"}
+          value={phone}
+          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+        />
 
         {/* State & District Dropdowns */}
         <div className="form-two-col">
@@ -398,12 +274,15 @@ export default function AuthModal({ isOpen, onClose }: AuthModalProps) {
           variant="primary"
           fullWidth
           size="lg"
+          disabled={saving}
           icon={<CheckCircle size={16} />}
           style={{ marginTop: "10px" }}
         >
-          {isNewFarmerSetup
-            ? (isHindi ? "प्रोफ़ाइल सहेजें व आगे बढ़ें →" : "Save Farm Profile & Continue →")
-            : (isHindi ? "बदलाव सहेजें" : "Save Changes")}
+          {saving
+            ? (isHindi ? "सहेजा जा रहा है..." : "Saving...")
+            : isNewFarmerSetup
+              ? (isHindi ? "प्रोफ़ाइल सहेजें व आगे बढ़ें →" : "Save Farm Profile & Continue →")
+              : (isHindi ? "बदलाव सहेजें" : "Save Changes")}
         </Button>
 
         {!isNewFarmerSetup && (
