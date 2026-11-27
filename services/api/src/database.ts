@@ -69,6 +69,7 @@ export async function initializeDatabase() {
   `);
 
   await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_users_clerk_id ON auth_users(clerk_id) WHERE clerk_id IS NOT NULL;`);
+  await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_users_email ON auth_users(email) WHERE email IS NOT NULL;`);
 
   // ---------------------------------------------------------
   // OFFLINE SYNC / IDEMPOTENCY

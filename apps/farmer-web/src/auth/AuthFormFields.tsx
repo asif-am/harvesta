@@ -105,12 +105,12 @@ export function PinInputField({
       <span>{label} *</span>
       <input
         type="password"
-        inputMode="numeric"
-        maxLength={6}
+        minLength={4}
+        maxLength={32}
         required
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="••••"
+        placeholder="••••••••"
         className="auth-input"
         autoComplete={autoComplete}
       />
@@ -177,10 +177,10 @@ export function AuthFooterSwitch({
   );
 }
 
-export function RegistrationStepBar({ step }: { step: 1 | 2 | 3 }) {
+export function RegistrationStepBar({ step }: { step: 1 | 2 }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "16px" }}>
-      {[1, 2, 3].map((idx) => (
+      {[1, 2].map((idx) => (
         <div
           key={idx}
           style={{
@@ -195,30 +195,53 @@ export function RegistrationStepBar({ step }: { step: 1 | 2 | 3 }) {
   );
 }
 
-/**
- * Generates a 4-digit dev OTP, logs it strictly to the browser console, and returns localized notice text.
- */
-export function issueAndLogOtp(
-  cleanPhone: string,
-  language: LanguageCode,
-  isResend = false
-): { otp: string; notification: string } {
-  const otp = Math.floor(1000 + Math.random() * 9000).toString();
-  const label = isResend ? "Resent Verification OTP" : "Verification OTP";
-
-  console.log(
-    `%c[FarmAI SMS Gateway] ${label} for +91 ${cleanPhone}: %c${otp}`,
-    "color: #15803d; font-weight: bold; font-size: 13px;",
-    "color: #1d4ed8; font-weight: 800; font-size: 16px; background: #eff6ff; padding: 2px 8px; border: 1px solid #93c5fd; border-radius: 4px;"
+export function GoogleAuthButton({
+  label,
+  disabled = false,
+  onClick,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        width: "100%",
+        height: "44px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "10px",
+        background: "#ffffff",
+        color: "#0f172a",
+        border: "1px solid #cbd5e1",
+        borderRadius: "10px",
+        fontSize: "14px",
+        fontWeight: 600,
+        cursor: disabled ? "not-allowed" : "pointer",
+      }}
+    >
+      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
+        <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
+        <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0 1 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
+        <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 0 1-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
+      </svg>
+      <span>{label}</span>
+    </button>
   );
+}
 
-  const notification = isResend
-    ? language === "en"
-      ? `New verification code sent to +91 ${cleanPhone}. (Check your browser console)`
-      : `नया सत्यापन कोड +91 ${cleanPhone} पर भेजा गया। (ब्राउज़र कंसोल देखें)`
-    : language === "en"
-    ? `4-digit verification code sent to +91 ${cleanPhone}. (Please check your browser developer console for the test OTP).`
-    : `+91 ${cleanPhone} पर 4-अंकों का सत्यापन कोड भेजा गया। (कृपया ब्राउज़र कंसोल में ओटीपी देखें)।`;
-
-  return { otp, notification };
+export function AuthDivider({ label }: { label: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: "10px", margin: "14px 0" }}>
+      <div style={{ flex: 1, height: "1px", background: "#e2e8f0" }} />
+      <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", textTransform: "uppercase" }}>{label}</span>
+      <div style={{ flex: 1, height: "1px", background: "#e2e8f0" }} />
+    </div>
+  );
 }

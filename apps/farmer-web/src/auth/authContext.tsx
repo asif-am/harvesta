@@ -85,7 +85,7 @@ function getInitialProfile(): FarmerProfile {
       const parsed = JSON.parse(saved) as FarmerProfile & { isGuest?: boolean; pin?: string };
       // Purge any guest or legacy demo records
       if (
-        !parsed.phone ||
+        (!parsed.phone && !localStorage.getItem(TOKEN_STORAGE_KEY)) ||
         parsed.id === 'guest-farmer' ||
         parsed.name === 'Guest Farmer' ||
         parsed.id === 'farmer-primary' ||
@@ -126,12 +126,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authLoading, setAuthLoading] = useState<boolean>(isClerkEnabled);
   const externalSignOutRef = useRef<(() => Promise<void>) | null>(null);
 
-  // Persistent session: active ONLY if logged-in farmer with valid phone & credentials
+  // Persistent session: active if logged-in farmer has valid account + credentials
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       const sessionActive = localStorage.getItem(SESSION_STORAGE_KEY);
+      const hasToken = Boolean(localStorage.getItem(TOKEN_STORAGE_KEY));
       const profile = getInitialProfile();
-      if (sessionActive === 'true' && profile.id && profile.id !== 'guest-farmer' && (profile.phone || isClerkEnabled)) {
+      if (sessionActive === 'true' && profile.id && profile.id !== 'guest-farmer' && (profile.phone || hasToken || isClerkEnabled)) {
         return true;
       }
     } catch {
@@ -139,6 +140,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     return false;
   });
+
+  // Consume Google OAuth ?auth_token=... callback parameter cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash || '';
+    const qIdx = hash.indexOf('?');
+    if (qIdx === -1) return;
+    const params = new URLSearchParams(hash.slice(qIdx + 1));
+    const oauthToken = params.get('auth_token');
+    if (!oauthToken) return;
+
+    localStorage.setItem(TOKEN_STORAGE_KEY, oauthToken);
+    localStorage.setItem(SESSION_STORAGE_KEY, 'true');
+    window.history.replaceState(null, '', `${window.location.pathname}${hash.slice(0, qIdx) || '#/dashboard'}`);
+
+    void api.auth
+      .me()
+      .then((res) => {
+        if (res?.profile) {
+          applyExternalSession({ ...EMPTY_FARMER, ...res.profile });
+        }
+      })
+      .catch(() => {
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      });
+  }, []);
 
   const applyExternalSession = useCallback((profile: FarmerProfile) => {
     const safeProfile = sanitizeProfileForStorage(profile);

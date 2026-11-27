@@ -24,6 +24,9 @@ const registerLimiter = rateLimit({
 
 router.post('/register', registerLimiter, wrapAsync(authController.register));
 router.post('/login', loginLimiter, wrapAsync(authController.login));
+router.get('/google/status', authController.googleStatus);
+router.get('/google', authController.googleStart);
+router.get('/google/callback', wrapAsync(authController.googleCallback));
 router.post('/clerk-sync', requireAuth, wrapAsync(authController.clerkSync));
 router.get('/me', requireAuth, wrapAsync(authController.me));
 router.post('/logout', authController.logout);

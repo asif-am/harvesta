@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
 import toast, { Toaster } from "react-hot-toast";
 import type { Farm } from "./api";
 import { LoginPage, RegisterPage } from "./auth/AuthPages";
-import { useFarmerAuth } from "./auth/authContext";
+import { isClerkEnabled, useFarmerAuth } from "./auth/authContext";
 import AppLayout from "./components/AppLayout";
 import { useFarmData } from "./context/FarmDataContext";
 import ModernDashboard from "./dashboard/ModernDashboard";
@@ -42,6 +43,7 @@ function App() {
   const { language, setLanguage, t } = useLanguage();
   const { farmer, isAuthenticated, authLoading, logout } = useFarmerAuth();
   const routerNavigate = useNavigate();
+  const location = useLocation();
   const {
     farms, fields, crops, soilTests, selectedFarmId, selectedFarm, selectedField,
     apiOnline, aiOnline, speechOnline, isOnline, loading, lastSyncedAt,
@@ -88,6 +90,10 @@ function App() {
     const match = crops.find((c) => c.farmId === selectedFarmId || farmFieldIds.has(c.fieldId));
     return match?.name || farmer.primaryCrop || undefined;
   }, [crops, fields, selectedFarmId, farmer.primaryCrop]);
+
+  if (isClerkEnabled && location.pathname === "/sso-callback") {
+    return <AuthenticateWithRedirectCallback />;
+  }
 
   if (authLoading) {
     return <ViewLoadingSkeleton />;

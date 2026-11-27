@@ -121,6 +121,7 @@ export const api = {
         method: "POST",
         data: payload || {},
       }),
+    googleStatus: () => request<{ configured: boolean }>(API_URL, "/auth/google/status"),
     me: () => request<{ ok: boolean; profile?: any }>(API_URL, "/auth/me"),
     updateProfile: (profile: any) =>
       request<{ ok: boolean; profile?: any }>(API_URL, "/auth/profile", { method: "PUT", data: profile }),

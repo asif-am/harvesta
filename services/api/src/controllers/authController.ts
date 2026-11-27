@@ -145,6 +145,25 @@ async function provisionInitialFarm(userId: string, d: {
   }
 }
 
+const DEFAULT_FRONTEND_ORIGIN = 'http://localhost:5173';
+
+function resolveAllowedRedirectOrigin(raw?: string): string {
+  const configured = (process.env.CORS_ORIGIN || DEFAULT_FRONTEND_ORIGIN)
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const allowed = new Set([...configured, DEFAULT_FRONTEND_ORIGIN, 'https://localhost', 'http://localhost']);
+  if (raw) {
+    try {
+      const origin = new URL(raw).origin;
+      if (allowed.has(origin)) return origin;
+    } catch {
+      // fall through to safe default
+    }
+  }
+  return configured[0] || DEFAULT_FRONTEND_ORIGIN;
+}
+
 export const authController = {
   async register(req: Request, res: Response) {
     const d = credentialsSchema.parse(req.body);
@@ -233,6 +252,113 @@ export const authController = {
       token,
       profile: formatProfile(user.id, user.phone, user.profile),
     });
+  },
+
+  googleStatus(_req: Request, res: Response) {
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+    res.json({ configured: Boolean(clientId && clientSecret) });
+  },
+
+  googleStart(req: Request, res: Response) {
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+    if (!clientId || !clientSecret) {
+      throw new ExpressError(501, 'Google OAuth is not configured on the server.', 'GOOGLE_OAUTH_NOT_CONFIGURED');
+    }
+
+    const frontendOrigin = resolveAllowedRedirectOrigin(req.query.redirect?.toString());
+    const apiBase = (process.env.API_PUBLIC_URL?.trim() || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const callbackUrl = `${apiBase}/api/v1/auth/google/callback`;
+    const state = Buffer.from(JSON.stringify({ origin: frontendOrigin })).toString('base64url');
+
+    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authUrl.searchParams.set('client_id', clientId);
+    authUrl.searchParams.set('redirect_uri', callbackUrl);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('prompt', 'select_account');
+    authUrl.searchParams.set('state', state);
+    res.redirect(authUrl.toString());
+  },
+
+  async googleCallback(req: Request, res: Response) {
+    const code = req.query.code?.toString();
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+    if (!code || !clientId || !clientSecret) {
+      throw new ExpressError(400, 'Missing Google authorization code or credentials.', 'BAD_REQUEST');
+    }
+
+    let frontendOrigin = DEFAULT_FRONTEND_ORIGIN;
+    if (req.query.state) {
+      try {
+        const parsed = JSON.parse(Buffer.from(String(req.query.state), 'base64url').toString('utf8'));
+        frontendOrigin = resolveAllowedRedirectOrigin(parsed.origin);
+      } catch {
+        frontendOrigin = DEFAULT_FRONTEND_ORIGIN;
+      }
+    }
+
+    const apiBase = (process.env.API_PUBLIC_URL?.trim() || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const callbackUrl = `${apiBase}/api/v1/auth/google/callback`;
+
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: callbackUrl,
+        grant_type: 'authorization_code',
+      }),
+    });
+    if (!tokenRes.ok) {
+      throw new ExpressError(401, 'Failed to exchange Google OAuth code.', 'GOOGLE_AUTH_FAILED');
+    }
+    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenData.access_token) {
+      throw new ExpressError(401, 'Google access token missing.', 'GOOGLE_AUTH_FAILED');
+    }
+
+    const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    if (!userRes.ok) {
+      throw new ExpressError(401, 'Failed to fetch Google user profile.', 'GOOGLE_AUTH_FAILED');
+    }
+    const profile = (await userRes.json()) as { sub: string; email?: string; name?: string };
+    const email = profile.email?.trim().toLowerCase();
+    if (!email) {
+      throw new ExpressError(400, 'Google account did not provide an email address.', 'BAD_REQUEST');
+    }
+
+    const dbRows = await tryDb('Google OAuth upsert', () =>
+      query<{ id: string }>(
+        `INSERT INTO auth_users (email, name, preferred_language)
+         VALUES ($1, $2, 'en')
+         ON CONFLICT (email) WHERE email IS NOT NULL DO UPDATE SET
+           name = COALESCE(NULLIF(EXCLUDED.name, ''), auth_users.name),
+           updated_at = NOW()
+         RETURNING id`,
+        [email, profile.name || ''],
+      ),
+    );
+    const userId = dbRows?.[0]?.id || `google-${profile.sub}`;
+    const existingLocal = fallbackStore.users.findById(userId);
+    if (!existingLocal) {
+      fallbackStore.users.create({
+        id: userId,
+        phone: '',
+        pinHash: '',
+        name: profile.name || '',
+      });
+    }
+
+    const token = createAuthToken(userId);
+    setSessionCookie(res, token);
+    res.redirect(`${frontendOrigin}/#/dashboard?auth_token=${encodeURIComponent(token)}`);
   },
 
   async clerkSync(req: Request, res: Response) {
