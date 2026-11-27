@@ -12,8 +12,25 @@ export async function initializeDatabase() {
    * - UUID relationships are kept consistent.
    */
 
+  // Fast-path schema check: skip 20+ DDL roundtrips on cloud Postgres when schema is already current
+  try {
+    const [check] = await query<{ ready: boolean }>(`
+      SELECT (
+        EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='auth_users' AND column_name='email')
+        AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='fields' AND column_name='polygon')
+        AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sync_operations' AND column_name='user_id' AND data_type='text')
+      ) AS ready
+    `);
+    if (check?.ready) {
+      console.log('[DB] Schema verified (fast startup)');
+      return;
+    }
+  } catch {
+    // Fall through to full initialization
+  }
+
   // ---------------------------------------------------------
-  // EXTENSIONS
+  // EXTENSIONS & CORE TABLES (batched)
   // ---------------------------------------------------------
 
   await query(`

@@ -41,7 +41,7 @@ const notifyToast = (msg: string) => {
 
 function App() {
   const { language, setLanguage, t } = useLanguage();
-  const { farmer, isAuthenticated, authLoading, logout } = useFarmerAuth();
+  const { farmer, isAuthenticated, authLoading, onboardingPending, logout } = useFarmerAuth();
   const routerNavigate = useNavigate();
   const location = useLocation();
   const {
@@ -99,11 +99,11 @@ function App() {
     return <ViewLoadingSkeleton />;
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || onboardingPending) {
     return (
       <>
         <Toaster position="top-center" toastOptions={{ duration: 3000 }} />
-        {authView === "register" ? (
+        {onboardingPending || authView === "register" ? (
           <RegisterPage onSwitchToLogin={() => setAuthView("login")} />
         ) : (
           <LoginPage onSwitchToRegister={() => setAuthView("register")} />

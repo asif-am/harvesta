@@ -124,7 +124,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [farmer, setFarmer] = useState<FarmerProfile>(() => getInitialProfile());
   const [authLoading, setAuthLoading] = useState<boolean>(isClerkEnabled);
+  const [onboardingPending, setOnboardingPending] = useState<boolean>(false);
   const externalSignOutRef = useRef<(() => Promise<void>) | null>(null);
+
+  const completeOnboarding = useCallback(() => {
+    setOnboardingPending(false);
+  }, []);
 
   // Persistent session: active if logged-in farmer has valid account + credentials
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
@@ -311,7 +316,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: false, error: 'Invalid mobile number or PIN.' };
   };
 
-  const register = async (data: { phone: string; pin: string; [key: string]: any }): Promise<{ ok: boolean; error?: string }> => {
+  const register = async (
+    data: { phone: string; pin: string; [key: string]: any },
+    options?: { keepOnboardingOpen?: boolean },
+  ): Promise<{ ok: boolean; error?: string }> => {
     const cleanPhone = data.phone.replace(/\D/g, '');
     try {
       const res = await api.auth.register({
@@ -345,13 +353,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(SESSION_STORAGE_KEY, 'true');
 
       await saveLocalAccount(cleanPhone, data.pin, profileData);
+      if (options?.keepOnboardingOpen) setOnboardingPending(true);
       setFarmer(profileData);
       setIsAuthenticated(true);
       setLanguage(profileData.preferredLanguage);
       return { ok: true };
     } catch (err: any) {
       const errMsg = err?.message || err?.error || '';
-      if (errMsg.includes('already exists') || errMsg.includes('ACCOUNT_EXISTS')) {
+      if (err?.status === 409 || errMsg.includes('already exists') || errMsg.includes('ACCOUNT_EXISTS')) {
+        return { ok: false, error: 'An account with this mobile number already exists. Please sign in.' };
+      }
+
+      if (getLocalAccounts().some((a) => a.phone === cleanPhone)) {
         return { ok: false, error: 'An account with this mobile number already exists. Please sign in.' };
       }
 
@@ -373,6 +386,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       await saveLocalAccount(cleanPhone, data.pin, profileData);
+      if (options?.keepOnboardingOpen) setOnboardingPending(true);
       setFarmer(profileData);
       setIsAuthenticated(true);
       localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profileData));
@@ -384,6 +398,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Explicit user logout: purge auth token and ALL farm/account localStorage & offline cache
   const logout = () => {
+    setOnboardingPending(false);
     externalSignOutRef.current?.().catch(() => {});
     api.auth.logout().catch(() => {});
     setFarmer(EMPTY_FARMER);
@@ -456,8 +471,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         farmer,
         isAuthenticated,
         authLoading,
+        onboardingPending,
         login,
         register,
+        completeOnboarding,
         logout,
         updateProfile,
         setAuthLoading,

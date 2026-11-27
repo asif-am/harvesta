@@ -22,8 +22,13 @@ export interface AuthContextType {
   farmer: FarmerProfile;
   isAuthenticated: boolean;
   authLoading?: boolean;
+  onboardingPending?: boolean;
   login: (phone: string, pin: string) => Promise<{ ok: boolean; error?: string }>;
-  register: (data: { phone: string; pin: string; [key: string]: any }) => Promise<{ ok: boolean; error?: string }>;
+  register: (
+    data: { phone: string; pin: string; [key: string]: any },
+    options?: { keepOnboardingOpen?: boolean },
+  ) => Promise<{ ok: boolean; error?: string }>;
+  completeOnboarding?: () => void;
   logout: () => void;
   updateProfile: (updates: Partial<FarmerProfile>) => Promise<void>;
   setAuthLoading?: (loading: boolean) => void;

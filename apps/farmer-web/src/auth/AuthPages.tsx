@@ -3,6 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { useSignIn } from "@clerk/clerk-react";
 import { API_URL, api } from "../api";
 import { isClerkEnabled, useFarmerAuth } from "./authContext";
+import { useFarmData } from "../context/FarmDataContext";
 import { useLanguage, type LanguageCode } from "../i18n";
 import {
   INDIAN_STATES_DISTRICTS,
@@ -222,11 +223,12 @@ export function RegisterPage({
 }: {
   onSwitchToLogin: () => void;
 }) {
-  const { register } = useFarmerAuth();
+  const { farmer, register, updateProfile, completeOnboarding, onboardingPending } = useFarmerAuth();
+  const { registerCreatedFarm } = useFarmData();
   const { language, setLanguage } = useLanguage();
 
-  const [step, setStep] = useState<1 | 2>(1);
-  const [phone, setPhone] = useState("");
+  const [step, setStep] = useState<1 | 2>(onboardingPending ? 2 : 1);
+  const [phone, setPhone] = useState(farmer.phone || "");
   const [password, setPassword] = useState("");
   const [prefLang, setPrefLang] = useState<LanguageCode>(language);
 
@@ -251,7 +253,7 @@ export function RegisterPage({
     setDistrict(dists[0] || "");
   };
 
-  const handleStep1 = (e: FormEvent) => {
+  const handleStep1 = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
 
@@ -274,51 +276,72 @@ export function RegisterPage({
       return;
     }
 
-    setStep(2);
-  };
-
-  const submitRegistration = async (includeProfile: boolean) => {
-    setErrorMsg("");
-    const cleanPhone = phone.replace(/\D/g, "");
     setLoading(true);
-
     const res = await register(
-      includeProfile
-        ? {
-            phone: cleanPhone,
-            pin: password,
-            name: farmerName.trim(),
-            state,
-            district,
-            village: village.trim(),
-            landAreaAcres: acres ? Number(acres) : 0,
-            primaryCrop: crop,
-            soilType,
-            irrigationSource: irrigation,
-            preferredLanguage: prefLang,
-          }
-        : {
-            phone: cleanPhone,
-            pin: password,
-            name: "",
-            preferredLanguage: prefLang,
-          }
+      { phone: cleanPhone, pin: password, preferredLanguage: prefLang },
+      { keepOnboardingOpen: true },
     );
-
     setLoading(false);
+
     if (!res.ok) {
       setErrorMsg(
         res.error ||
           (isEn
-            ? "Registration failed. Please try again."
-            : "पंजीकरण विफल रहा। कृपया पुनः प्रयास करें।")
+            ? "Could not register mobile number. Please sign in if already registered."
+            : "मोबाइल नंबर पंजीकृत नहीं हो सका। यदि खाता पहले से है तो लॉगिन करें।"),
       );
+      return;
     }
+
+    setStep(2);
   };
 
-  const handleCompleteRegistration = (e: FormEvent) => {
+  const handleCompleteRegistration = async (e: FormEvent) => {
     e.preventDefault();
-    void submitRegistration(true);
+    setErrorMsg("");
+    setLoading(true);
+
+    try {
+      const cleanName = farmerName.trim();
+      const areaAcres = acres ? Number(acres) : 2.0;
+
+      await updateProfile({
+        name: cleanName,
+        state,
+        district,
+        village: village.trim(),
+        landAreaAcres: areaAcres,
+        primaryCrop: crop,
+        soilType,
+        irrigationSource: irrigation,
+        preferredLanguage: prefLang,
+      });
+
+      const createdFarm = await api.farms.create({
+        name: cleanName ? `${cleanName}'s Farm (${cleanName} का खेत)` : "Main Farm (मुख्य खेत)",
+        ownerId: farmer.id,
+        village: village.trim(),
+        district,
+        state,
+        country: "India",
+        totalAreaAcres: areaAcres > 0 ? areaAcres : 2.0,
+        soilType,
+        irrigationType: irrigation,
+        primaryCrop: crop,
+      });
+      if (createdFarm?.id) {
+        localStorage.setItem("selected_farm_id", createdFarm.id);
+        await registerCreatedFarm(createdFarm);
+      }
+      completeOnboarding?.();
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message ||
+          (isEn ? "Failed to save profile. Please try again." : "प्रोफ़ाइल सहेजने में समस्या हुई।")
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -393,7 +416,13 @@ export function RegisterPage({
                 disabled={loading}
                 style={{ marginTop: "8px", height: "44px", fontSize: "14.5px" }}
               >
-                {isEn ? "Continue to Farm Profile →" : "खेत विवरण भरें →"}
+                {loading
+                  ? isEn
+                    ? "Verifying & Creating Account..."
+                    : "खाता बनाया जा रहा है..."
+                  : isEn
+                  ? "Continue to Farm Profile →"
+                  : "खेत विवरण भरें →"}
               </button>
             </form>
 
@@ -510,7 +539,7 @@ export function RegisterPage({
             <div style={{ textAlign: "center", marginTop: "10px" }}>
               <button
                 type="button"
-                onClick={() => void submitRegistration(false)}
+                onClick={() => completeOnboarding?.()}
                 disabled={loading}
                 style={{
                   background: "none",

@@ -169,20 +169,20 @@ export const authController = {
     const d = credentialsSchema.parse(req.body);
     const cleanPhone = d.phone.replace(/\D/g, '');
 
-    const dbUsers = await tryDb('Auth Register check', () =>
-      query(`SELECT id FROM auth_users WHERE phone = $1 LIMIT 1`, [cleanPhone]),
-    );
-    if ((dbUsers && dbUsers.length > 0) || fallbackStore.users.findByPhone(cleanPhone)) {
+    if (fallbackStore.users.findByPhone(cleanPhone)) {
       throw new ExpressError(409, 'An account with this mobile number already exists. Please sign in.', 'ACCOUNT_EXISTS');
     }
 
     const hashed = hashPin(d.pin);
+    // Single-roundtrip insert with ON CONFLICT checks uniqueness and inserts atomically
     const inserted = await tryDb('Auth Register insert', () =>
       query<{ id: string }>(
         `INSERT INTO auth_users (
            phone, pin_hash, name, village, district, state,
            land_area_acres, primary_crop, soil_type, irrigation_source, preferred_language
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (phone) DO NOTHING
+         RETURNING id`,
         [
           cleanPhone, hashed, d.name || '', d.village || '', d.district || '', d.state || '',
           d.landAreaAcres ?? 0, d.primaryCrop || '', d.soilType || 'Alluvial Soil',
@@ -190,6 +190,9 @@ export const authController = {
         ],
       ),
     );
+    if (inserted !== null && inserted.length === 0) {
+      throw new ExpressError(409, 'An account with this mobile number already exists. Please sign in.', 'ACCOUNT_EXISTS');
+    }
     const userId = inserted?.[0]?.id || `farmer-${Date.now().toString(36)}`;
 
     const localUser = fallbackStore.users.create({
@@ -207,7 +210,8 @@ export const authController = {
       preferredLanguage: d.preferredLanguage,
     });
 
-    const initialFarm = await provisionInitialFarm(userId, d);
+    const hasProfileDetails = Boolean(d.name || d.district || d.state || d.primaryCrop || d.landAreaAcres);
+    const initialFarm = hasProfileDetails ? await provisionInitialFarm(userId, d) : null;
     const token = createAuthToken(userId);
     setSessionCookie(res, token);
 

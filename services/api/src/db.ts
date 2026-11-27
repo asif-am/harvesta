@@ -21,8 +21,11 @@ if (!connectionString) {
 export const pool = connectionString
   ? new Pool({
       connectionString,
+      min: Number(process.env.DB_POOL_MIN ?? 1),
       max: Number(process.env.DB_POOL_SIZE ?? 10),
-      idleTimeoutMillis: 30_000,
+      idleTimeoutMillis: 60_000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
       connectionTimeoutMillis: Number(process.env.DB_CONNECTION_TIMEOUT_MS ?? 8_000),
       ssl: connectionString.includes('neon.tech')
         ? { rejectUnauthorized: false }
@@ -57,6 +60,7 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   try {
     const result = await pool.query<T>(text, values);
     lastDbCheckStatus = true;
+    lastDbCheckTime = Date.now();
     dbOfflineUntil = 0;
     return result.rows;
   } catch (err: any) {
