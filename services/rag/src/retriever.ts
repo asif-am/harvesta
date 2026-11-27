@@ -1,4 +1,5 @@
 import { getChunks } from './store.js';
+import { INDIC_SYNONYMS, STOP_WORDS } from './indicSynonyms.js';
 import type {
   KnowledgeChunk,
   RetrievalRequest,
@@ -15,92 +16,20 @@ function normalize(value: string): string {
     .trim();
 }
 
-const STOP_WORDS = new Set([
-  // English
-  'what', 'can', 'you', 'do', 'how', 'why', 'when', 'where', 'who', 'which',
-  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had',
-  'the', 'a', 'an', 'and', 'or', 'but', 'if', 'because', 'as', 'until',
-  'while', 'of', 'at', 'by', 'for', 'with', 'about', 'against', 'between',
-  'into', 'through', 'during', 'before', 'after', 'above', 'below', 'to',
-  'from', 'up', 'down', 'in', 'out', 'on', 'off', 'over', 'under', 'again',
-  'further', 'then', 'once', 'here', 'there', 'all', 'any', 'both', 'each',
-  'few', 'more', 'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only',
-  'own', 'same', 'so', 'than', 'too', 'very', 's', 't', 'just', 'don',
-  'should', 'now', 'i', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves',
-  'your', 'yours', 'yourself', 'yourselves', 'he', 'him', 'his', 'himself',
-  'she', 'her', 'hers', 'herself', 'it', 'its', 'itself', 'they', 'them',
-  'their', 'theirs', 'themselves', 'tell', 'give', 'please', 'help', 'know',
-  'want', 'need', 'like', 'hello', 'hi', 'hey', 'today', 'tomorrow', 'yesterday', 'assistant', 'bot', 'ai', 'good', 'morning', 'afternoon', 'evening', 'night', 'thanks', 'thank',
-  // Hindi / Hinglish / Regional
-  'namaste', 'kya', 'hai', 'kaise', 'batao', 'karo', 'mujhe', 'kuch', 'hoga',
-  'mein', 'par', 'ko', 'se', 'bhi', 'aur', 'ya', 'ki', 'ke', 'ka', 'ye', 'woh',
-  'toh', 'tha', 'the', 'thi', 'kar', 'karna', 'chahiye', 'hota', 'hoti', 'hote',
-  'apne', 'meri', 'mera', 'mere', 'khet', 'crop'
-]);
-
-const INDIC_SYNONYMS: Record<string, string[]> = {
-  gehu: ['wheat'],
-  gehun: ['wheat'],
-  'गेंहू': ['wheat'],
-  'गेहूं': ['wheat'],
-  wheat: ['wheat'],
-  sinchai: ['irrigation', 'water'],
-  'सिंचाई': ['irrigation', 'water'],
-  khad: ['fertilizer', 'urea', 'npk'],
-  'खाद': ['fertilizer', 'urea', 'npk'],
-  urvarak: ['fertilizer'],
-  'उर्वरक': ['fertilizer'],
-  keet: ['pest', 'insect'],
-  'कीट': ['pest', 'insect'],
-  keeda: ['pest', 'insect'],
-  keede: ['pest', 'insect'],
-  'कीड़े': ['pest', 'insect'],
-  rog: ['disease', 'fungus'],
-  'रोग': ['disease', 'fungus'],
-  bimari: ['disease'],
-  'बीमारी': ['disease'],
-  mitti: ['soil'],
-  'मिट्टी': ['soil'],
-  dhan: ['rice', 'paddy'],
-  'धान': ['rice', 'paddy'],
-  chawal: ['rice'],
-  'चावल': ['rice'],
-  sarso: ['mustard'],
-  sarson: ['mustard'],
-  'सरसों': ['mustard'],
-  tamatar: ['tomato'],
-  'टमाटर': ['tomato'],
-  aalu: ['potato'],
-  'आलू': ['potato'],
-  makka: ['maize', 'corn'],
-  'मक्का': ['maize', 'corn'],
-  chana: ['chickpea', 'gram'],
-  'चना': ['chickpea', 'gram'],
-  ganna: ['sugarcane'],
-  'गन्ना': ['sugarcane'],
-  kapas: ['cotton'],
-  'कपास': ['cotton'],
-  pyaz: ['onion'],
-  'प्याज': ['onion'],
-  kheera: ['cucumber'],
-  'खीरा': ['cucumber'],
-  baingan: ['brinjal', 'eggplant'],
-  'बैंगन': ['brinjal', 'eggplant'],
-  bhindi: ['okra'],
-  'भिंडी': ['okra'],
-};
-
 function tokenize(value: string): string[] {
   const rawTokens = normalize(value)
     .split(' ')
     .filter((token) => token.length >= 2 && !STOP_WORDS.has(token));
 
   const expanded = new Set<string>();
-  for (const token of rawTokens) {
+  for (let i = 0; i < rawTokens.length; i++) {
+    const token = rawTokens[i];
     expanded.add(token);
-    const syns = INDIC_SYNONYMS[token];
-    if (syns) {
-      for (const s of syns) expanded.add(s);
+    INDIC_SYNONYMS[token]?.forEach((s) => expanded.add(s));
+    if (i + 1 < rawTokens.length) {
+      const next = rawTokens[i + 1];
+      const bigramSyns = INDIC_SYNONYMS[`${token} ${next}`] ?? INDIC_SYNONYMS[`${token}_${next}`];
+      bigramSyns?.forEach((s) => expanded.add(s));
     }
   }
   return [...expanded];
@@ -110,6 +39,7 @@ interface NormalizedChunk {
   title: string;
   content: string;
   tags: string;
+  tagList: string[];
   crop: string;
   category: string;
   state: string;
@@ -122,10 +52,12 @@ const chunkCache = new WeakMap<KnowledgeChunk, NormalizedChunk>();
 function getNormalizedChunk(chunk: KnowledgeChunk): NormalizedChunk {
   let cached = chunkCache.get(chunk);
   if (!cached) {
+    const tagList = (chunk.tags ?? []).map(normalize).filter(Boolean);
     cached = {
       title: normalize(chunk.title),
       content: normalize(chunk.content),
-      tags: (chunk.tags ?? []).map(normalize).join(' '),
+      tags: tagList.join(' '),
+      tagList,
       crop: normalize(chunk.crop || ''),
       category: normalize(chunk.category || ''),
       state: normalize(chunk.state || chunk.region || ''),
@@ -137,177 +69,138 @@ function getNormalizedChunk(chunk: KnowledgeChunk): NormalizedChunk {
   return cached;
 }
 
+const matchesEither = (a: string, b: string) => Boolean(a && b && (a.includes(b) || b.includes(a)));
+
+function scoreChunk(
+  norm: NormalizedChunk,
+  queryTokens: string[],
+  maxPossibleWeight: number,
+  filters: { crop?: string; state?: string; lang?: string; category?: string; season?: string },
+): number {
+  let matched = 0;
+  let weighted = 0;
+
+  for (const token of queryTokens) {
+    let tokenWeight = 0;
+    if (norm.title.includes(token)) tokenWeight += 3.0;
+    if (matchesEither(norm.crop, token)) tokenWeight += 3.0;
+    if (norm.tags.includes(token)) tokenWeight += 2.0;
+    if (norm.category.includes(token)) tokenWeight += 1.5;
+    if (norm.content.includes(token)) tokenWeight += 1.0;
+
+    if (tokenWeight > 0) {
+      weighted += tokenWeight;
+      matched++;
+    }
+  }
+
+  if (matched === 0) return 0;
+
+  const lexical = (matched / queryTokens.length) * 0.6 + Math.min(1.0, weighted / maxPossibleWeight) * 0.4;
+
+  let metadata = 0;
+  if (filters.crop && matchesEither(filters.crop, norm.crop)) metadata += 0.25;
+  if (filters.state && matchesEither(filters.state, norm.state)) metadata += 0.15;
+  if (filters.lang && norm.language === filters.lang) metadata += 0.10;
+  if (filters.category && norm.category === filters.category) metadata += 0.15;
+  if (filters.season && norm.season === filters.season) metadata += 0.10;
+
+  return Math.min(1.0, lexical * 0.7 + metadata * 0.3);
+}
+
 export function rank(request: RetrievalRequest, chunks: KnowledgeChunk[]): RetrievalResult[] {
   const queryTokens = tokenize(request.query);
   if (!queryTokens.length) return [];
 
-  const reqCrop = request.crop ? normalize(request.crop) : undefined;
-  const reqState = request.state ? normalize(request.state) : undefined;
-  const reqLang = request.language ? normalize(request.language) : undefined;
-  const reqCategory = request.category ? normalize(request.category) : undefined;
-  const reqSeason = request.season ? normalize(request.season) : undefined;
-
-  const results: RetrievalResult[] = [];
+  const filters = {
+    crop: request.crop ? normalize(request.crop) : undefined,
+    state: request.state ? normalize(request.state) : undefined,
+    lang: request.language ? normalize(request.language) : undefined,
+    category: request.category ? normalize(request.category) : undefined,
+    season: request.season ? normalize(request.season) : undefined,
+  };
   const maxPossibleWeight = queryTokens.length * 4.0;
+  const results: RetrievalResult[] = [];
 
   for (const chunk of chunks) {
-    const norm = getNormalizedChunk(chunk);
+    const combined = scoreChunk(getNormalizedChunk(chunk), queryTokens, maxPossibleWeight, filters);
+    if (combined < 0.25) continue;
 
-    // Lexical scoring
-    let matched = 0;
-    let weighted = 0;
-    for (const token of queryTokens) {
-      let tokenMatched = false;
-      if (norm.title.includes(token)) {
-        weighted += 3.0;
-        tokenMatched = true;
-      }
-      if (norm.crop && (norm.crop === token || norm.crop.includes(token) || token.includes(norm.crop))) {
-        weighted += 3.0;
-        tokenMatched = true;
-      }
-      if (norm.tags.includes(token)) {
-        weighted += 2.0;
-        tokenMatched = true;
-      }
-      if (norm.category.includes(token)) {
-        weighted += 1.5;
-        tokenMatched = true;
-      }
-      if (norm.content.includes(token)) {
-        weighted += 1.0;
-        tokenMatched = true;
-      }
-      if (tokenMatched) {
-        matched++;
-      }
-    }
-
-    if (matched === 0) continue;
-
-    const coverage = matched / queryTokens.length;
-    const normalizedWeight = Math.min(1.0, weighted / maxPossibleWeight);
-    const lexical = coverage * 0.6 + normalizedWeight * 0.4;
-
-    // Metadata scoring
-    let metadata = 0;
-    if (reqCrop && norm.crop) {
-      if (reqCrop === norm.crop || reqCrop.includes(norm.crop) || norm.crop.includes(reqCrop)) {
-        metadata += 0.25;
-      }
-    }
-    if (reqState && norm.state) {
-      if (reqState.includes(norm.state) || norm.state.includes(reqState)) {
-        metadata += 0.15;
-      }
-    }
-    if (reqLang && norm.language && reqLang === norm.language) {
-      metadata += 0.10;
-    }
-    if (reqCategory && norm.category && reqCategory === norm.category) {
-      metadata += 0.15;
-    }
-    if (reqSeason && norm.season && reqSeason === norm.season) {
-      metadata += 0.10;
-    }
-
-    const combined = Math.min(1.0, lexical * 0.7 + metadata * 0.3);
-    if (combined >= 0.25) {
-      results.push({
-        id: chunk.chunkId,
-        title: chunk.title,
-        source: chunk.source,
-        content: chunk.content,
-        score: Number(combined.toFixed(3)),
-        url: chunk.url,
-        state: chunk.state || chunk.region,
-        region: chunk.region,
-        crop: chunk.crop,
-        category: chunk.category,
-        language: chunk.language,
-        publishedAt: chunk.publishedAt,
-      });
-    }
+    results.push({
+      id: chunk.chunkId,
+      title: chunk.title,
+      source: chunk.source,
+      content: chunk.content,
+      score: Number(combined.toFixed(3)),
+      url: chunk.url,
+      state: chunk.state || chunk.region,
+      region: chunk.region,
+      crop: chunk.crop,
+      category: chunk.category,
+      language: chunk.language,
+      publishedAt: chunk.publishedAt,
+    });
   }
 
-  results.sort((a, b) => b.score - a.score);
-  return results;
+  return results.sort((a, b) => b.score - a.score);
 }
 
 export function retrieve(request: RetrievalRequest): RetrievalResult[] {
-  const queryTokens = tokenize(request.query);
-  if (!queryTokens.length) {
-    return [];
-  }
-
-  const chunks = getChunks();
-  const ranked = rank(request, chunks);
-  return ranked.slice(0, request.limit ?? 5);
+  if (!request.query?.trim()) return [];
+  return rank(request, getChunks()).slice(0, request.limit ?? 5);
 }
 
 export function getKnowledgeSlice(request: KnowledgeSyncRequest): KnowledgeChunk[] {
-  const allChunks = getChunks();
   const normalizedCrops = (request.crops ?? []).map(normalize).filter(Boolean);
   const normalizedState = request.state ? normalize(request.state) : undefined;
   const normalizedSoil = request.soil ? normalize(request.soil) : undefined;
+  const limit = request.limit ?? 30;
 
-  const matchedChunks: KnowledgeChunk[] = [];
+  const cropMatches: KnowledgeChunk[] = [];
+  const secondaryMatches: KnowledgeChunk[] = [];
   const seenIds = new Set<string>();
 
-  for (const chunk of allChunks) {
+  for (const chunk of getChunks()) {
     if (seenIds.has(chunk.chunkId)) continue;
+    const norm = getNormalizedChunk(chunk);
 
-    const chunkCrop = chunk.crop ? normalize(chunk.crop) : '';
-    const chunkState = chunk.state ? normalize(chunk.state) : '';
-    const chunkTags = (chunk.tags ?? []).map(normalize);
-    const chunkTitle = normalize(chunk.title);
-    const chunkContent = normalize(chunk.content);
-
-    // 1. Direct match with farmer's registered crops
     const isCropMatch =
       normalizedCrops.length > 0 &&
       normalizedCrops.some(
         (crop) =>
-          chunkCrop.includes(crop) ||
-          crop.includes(chunkCrop) ||
-          chunkTags.some((t) => t.includes(crop) || crop.includes(t)) ||
-          chunkTitle.includes(crop),
+          matchesEither(norm.crop, crop) ||
+          norm.tagList.some((t) => matchesEither(t, crop)) ||
+          norm.title.includes(crop),
       );
 
-    // 2. Direct match with farmer's state or agro-climatic region
+    if (isCropMatch) {
+      cropMatches.unshift(chunk);
+      seenIds.add(chunk.chunkId);
+      continue;
+    }
+
+    const isCoreStandard =
+      !norm.crop ||
+      norm.crop === 'general' ||
+      norm.tagList.includes('general') ||
+      norm.tagList.includes('soil') ||
+      norm.tagList.includes('ipm');
+
     const isStateMatch = Boolean(
       normalizedState &&
-        (chunkState.includes(normalizedState) ||
-          normalizedState.includes(chunkState) ||
-          chunkTags.some((t) => t.includes(normalizedState))),
+        (matchesEither(norm.state, normalizedState) || norm.tagList.some((t) => t.includes(normalizedState))),
     );
 
-    // 3. Match with soil guidance
     const isSoilMatch = Boolean(
       normalizedSoil &&
-        (chunkTags.some((t) => t.includes(normalizedSoil)) || chunkContent.includes(normalizedSoil)),
+        (norm.tagList.some((t) => t.includes(normalizedSoil)) || norm.content.includes(normalizedSoil)),
     );
 
-    // 4. Core fundamental agronomy guidance
-    const isCoreStandard =
-      !chunkCrop ||
-      chunkCrop === 'general' ||
-      chunkTags.includes('general') ||
-      chunkTags.includes('soil') ||
-      chunkTags.includes('ipm');
-
-    if (isCropMatch) {
-      matchedChunks.unshift(chunk);
-      seenIds.add(chunk.chunkId);
-    } else if (isStateMatch && isCoreStandard) {
-      matchedChunks.push(chunk);
-      seenIds.add(chunk.chunkId);
-    } else if (isCoreStandard || isSoilMatch) {
-      matchedChunks.push(chunk);
+    if ((isStateMatch && isCoreStandard) || isCoreStandard || isSoilMatch) {
+      secondaryMatches.push(chunk);
       seenIds.add(chunk.chunkId);
     }
   }
 
-  const limit = request.limit ?? 30;
-  return matchedChunks.slice(0, limit);
+  return [...cropMatches, ...secondaryMatches].slice(0, limit);
 }

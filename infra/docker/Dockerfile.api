@@ -1,0 +1,38 @@
+# Multi-stage production build for Farm AI API Service
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+
+# Copy root workspace manifests
+COPY package.json package-lock.json tsconfig.json ./
+COPY packages/ ./packages/
+COPY services/api/ ./services/api/
+
+# Install dependencies and build workspace packages + API
+RUN npm ci --workspace=@farm-ai/shared --workspace=@farm-ai/validation --workspace=farm-ai-api --include-workspace-root
+RUN npm --workspace=@farm-ai/shared run build && npm --workspace=@farm-ai/validation run build && npm --workspace=farm-ai-api run build
+
+# Production runner stage
+FROM node:22-alpine AS runner
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=4000
+
+# Install curl for docker healthcheck
+RUN apk add --no-cache curl
+
+COPY package.json package-lock.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/services/api/dist ./services/api/dist
+COPY --from=builder /app/services/api/package.json ./services/api/package.json
+COPY data/ ./data/
+
+EXPOSE 4000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -f http://localhost:4000/health || exit 1
+
+CMD ["node", "services/api/dist/server.js"]

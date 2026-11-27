@@ -17,12 +17,12 @@ const LOCAL_URL =
 
 const CONFIGURED_MODEL =
   process.env.LOCAL_MODEL_NAME ||
-  'agri-indic-1b:latest';
+  'llama3.2:3b';
 
 const TIMEOUT =
   Number(
     process.env.LOCAL_MODEL_TIMEOUT_MS ??
-      25000,
+      45000,
   );
 
 interface OllamaResponse {
@@ -54,8 +54,12 @@ async function resolveOllamaModel(): Promise<string> {
     if (res.ok) {
       const data = (await res.json()) as { models?: Array<{ name: string }> };
       const names = data.models?.map((m) => m.name) ?? [];
-      // Strict priority for 4GB RAM mobile edge models (1B to 1.5B parameters)
+      // Model priority resolution: prioritize Llama 3B, fine-tuned agri-indic-1b, or edge models
       const matched =
+        names.find((n) => n === 'llama3.2:3b' || n === 'llama3.2:3b:latest') ||
+        names.find((n) => n.includes('llama3.2:3b')) ||
+        names.find((n) => n.includes('llama-3b')) ||
+        names.find((n) => n.includes('3b')) ||
         names.find((n) => n.includes('agri-indic-1b')) ||
         names.find((n) => n.includes('agri-indic-1.5b')) ||
         names.find((n) => n.includes('agri-edge-1.5b')) ||
@@ -72,7 +76,7 @@ async function resolveOllamaModel(): Promise<string> {
     console.warn('[AI/LocalQ4] Could not query Ollama tags:', err);
   }
 
-  const fallbackModel = CONFIGURED_MODEL || 'agri-indic-1b:latest';
+  const fallbackModel = CONFIGURED_MODEL || 'llama3.2:3b';
   cachedModelName = fallbackModel;
   return fallbackModel;
 }
@@ -93,7 +97,7 @@ function generateLocalAgronomyFallback(userPrompt: string, language?: SupportedL
   } catch {}
 
   const q = userPrompt.toLowerCase();
-  const isHindi = language === 'hi' || language === 'bho' || (language !== 'en' && /[\u0900-\u097F]/.test(userPrompt));
+  const isHindi = language === 'hi' || /[\u0900-\u097F]/.test(userPrompt);
 
   const isGreetingOrGeneral =
     q.includes('what can you do') ||
@@ -143,6 +147,18 @@ function generateLocalAgronomyFallback(userPrompt: string, language?: SupportedL
       return (
         'For Wheat Yellow Rust (Puccinia striiformis), immediately spray Propiconazole 25% EC @ 1 ml/L of water (200 ml/acre in 200L water) or Tebuconazole 25.9% EC. ' +
         'For biological management, apply 5% Neem seed kernel extract (NSKE). Avoid spraying during high winds or rain.'
+      );
+    }
+    if (q.includes('zinc') || q.includes('जिंक') || q.includes('micronutrient') || q.includes('सूक्ष्म पोषक')) {
+      if (isHindi) {
+        return (
+          'गेहूं में जिंक की कमी होने पर बुवाई के समय जिंक सल्फेट (21%) @ 10-12 किग्रा प्रति एकड़ या जिंक सल्फेट (33%) @ 6-8 किग्रा प्रति एकड़ मिट्टी में डालें। ' +
+          'खड़ी फसल में कल्ले फूटते समय 0.5% जिंक सल्फेट + 2.5% यूरिया (1 किग्रा जिंक सल्फेट + 5 किग्रा यूरिया प्रति 200 लीटर पानी प्रति एकड़) का पर्णीय छिड़काव करें।'
+        );
+      }
+      return (
+        'For Wheat in zinc-deficient soils, apply Zinc Sulphate heptahydrate (21% Zn) @ 10-12 kg/acre at soil preparation, or Zinc Sulphate monohydrate (33% Zn) @ 6-8 kg/acre. ' +
+        'In standing crop, apply a foliar spray of 0.5% Zinc Sulphate + 2.5% Urea (1 kg Zinc Sulphate + 5 kg Urea in 200 liters of water per acre) at tillering stage.'
       );
     }
     if (isHindi) {

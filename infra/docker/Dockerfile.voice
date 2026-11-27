@@ -1,0 +1,39 @@
+# Production container for Farm AI Voice & Audio Engine
+FROM python:3.11-slim
+
+WORKDIR /app
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV PORT=4109
+ENV VOICE_PORT=4109
+
+# Install Node.js & audio dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    nodejs \
+    npm \
+    ffmpeg \
+    espeak-ng \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json tsconfig.json ./
+COPY services/voice/ ./services/voice/
+
+# Install Node dependencies for voice service
+RUN npm ci --workspace=farm-ai-voice --include-workspace-root
+RUN npm --workspace=farm-ai-voice run build
+
+# Install Python requirements for neural/fallback audio engine
+RUN pip install --no-cache-dir \
+    numpy \
+    onnxruntime \
+    edge-tts \
+    gTTS
+
+EXPOSE 4109
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -f http://localhost:4109/health || exit 1
+
+CMD ["node", "services/voice/dist/voice.js"]

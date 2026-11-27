@@ -1,7 +1,10 @@
 {
   "name": "farm-ai-rag",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
   "scripts": {
     "dev": "tsx src/server.ts",
     "build": "tsc",

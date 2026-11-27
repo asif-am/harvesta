@@ -14,8 +14,9 @@ const GEMINI_MODEL = configuredGeminiModel || 'gemini-3.5-flash';
 
 const TIMEOUT_MS =
   Number(
-    process.env.CLOUD_MODEL_TIMEOUT_MS ??
-      25000,
+    process.env.GEMINI_TIMEOUT_MS ??
+      process.env.CLOUD_MODEL_TIMEOUT_MS ??
+      8000,
   );
 
 interface GeminiPart {
@@ -161,10 +162,8 @@ export class GeminiProvider
 
     const candidateModels = [
       GEMINI_MODEL,
-      'gemini-3.5-flash',
       'gemini-3.5-flash-lite',
-      'gemini-flash-latest',
-    ].filter((v, i, a) => a.indexOf(v) === i);
+    ].filter((v, i, a) => a.indexOf(v) === i).slice(0, 2);
 
     let lastError: Error | null = null;
 
@@ -273,10 +272,8 @@ export class GeminiProvider
 
     const candidateModels = [
       GEMINI_MODEL,
-      'gemini-3.5-flash',
       'gemini-3.5-flash-lite',
-      'gemini-flash-latest',
-    ].filter((v, i, a) => a.indexOf(v) === i);
+    ].filter((v, i, a) => a.indexOf(v) === i).slice(0, 2);
 
     let lastError: Error | null = null;
 

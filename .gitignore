@@ -28,3 +28,6 @@ tmp/
 *.tmp
 *.gguf
 models/*.gguf
+services/voice/models/*.onnx
+apps/farmer-web/android/app/src/main/assets/public/
+screenshots/

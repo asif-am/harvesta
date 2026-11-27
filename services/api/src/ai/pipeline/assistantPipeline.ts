@@ -16,7 +16,7 @@ import { executeModel, executeModelStream } from '../providers/index.js';
 import { finalizeAnswer } from '../response/index.js';
 import { distillationStore } from '../distillation/distillationStore.js';
 import { executeFarmActionFromMessage, type FarmActionResult } from '../actions/actionExecutor.js';
-import { fetchOpenMeteoWeather } from '../../routes/weather.js';
+import { fetchOpenMeteoWeather } from '../../services/weatherService.js';
 
 const INDIC_CROP_TO_ENGLISH: Record<string, string> = {
   wheat: 'wheat', gehu: 'wheat', gehun: 'wheat', 'गेंहू': 'wheat', 'गेहूं': 'wheat',
@@ -139,7 +139,7 @@ function farmContextToPrompt(
   language: SupportedLanguage = 'en',
   isLocal: boolean = false,
 ): string {
-  const isHindi = language === 'hi' || language === 'bho';
+  const isHindi = language === 'hi';
   const farm = context.farm || null;
   const farmer = context.farmer || null;
   const crops = Array.isArray(context.crops) ? context.crops : [];
@@ -176,8 +176,9 @@ function farmContextToPrompt(
     lines.push(isHindi ? `- सक्रिय फसलें: ${cropDesc}` : `- Active Crops: ${cropDesc}`);
   }
 
-  // 3. Soil Health Card
-  if (soilTests.length > 0) {
+  // 3. Soil Health Card (Gated: only relevant for fertilizer, soil health, and crop management)
+  const isSoilRelevant = ['fertilizer', 'soil', 'crop_advice'].includes(intent);
+  if (isSoilRelevant && soilTests.length > 0) {
     const s = soilTests[0];
     const phVal = Number(s.ph ?? 7.2);
     const phRating = phVal < 6.5 ? (isHindi ? 'अम्लीय' : 'Acidic') : phVal > 7.5 ? (isHindi ? 'क्षारीय' : 'Alkaline') : (isHindi ? 'सामान्य/उदासीन' : 'Neutral/Optimal');
@@ -195,8 +196,9 @@ function farmContextToPrompt(
       : `- Soil Health Card: pH ${phVal} (${phRating}), Nitrogen (N): ${nVal} kg/ha (${nRating}), Phosphorus (P): ${pVal} kg/ha (${pRating}), Potassium (K): ${kVal} kg/ha (${kRating}), Organic Carbon (OC): ${ocVal}% (${ocRating})`);
   }
 
-  // 4. Weather
-  if (weather) {
+  // 4. Weather (Gated: only relevant for weather, spray decisions, disease risks, and irrigation)
+  const isWeatherRelevant = ['weather', 'spray_decision', 'irrigation', 'pest_alert', 'disease_detection', 'crop_advice'].includes(intent);
+  if (isWeatherRelevant && weather) {
     const cur = weather.current || weather;
     const temp = cur.temp ?? cur.temperature ?? 24;
     const humidity = cur.humidity ?? cur.relativeHumidity ?? 60;
@@ -240,7 +242,7 @@ function buildSystemPrompt(
   hasHistory: boolean = false,
   isLocal: boolean = false,
 ): string {
-  const isHindi = language === 'hi' || language === 'bho';
+  const isHindi = language === 'hi';
 
   if (isLocal) {
     if (isHindi) {

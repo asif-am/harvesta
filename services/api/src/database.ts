@@ -35,11 +35,6 @@ export async function initializeDatabase() {
   `);
 
   // ---------------------------------------------------------
-  // AUTH USERS
-  // ---------------------------------------------------------
-  await query(`CREATE TABLE IF NOT EXISTS auth_users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), phone TEXT NOT NULL UNIQUE, pin_hash TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW());`);
-
-  // ---------------------------------------------------------
   // OFFLINE SYNC / IDEMPOTENCY
   // ---------------------------------------------------------
   await query(`

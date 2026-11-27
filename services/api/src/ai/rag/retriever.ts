@@ -31,53 +31,66 @@ interface RagResponse {
 export async function retrieveKnowledge(
   input: RagRequest,
 ): Promise<RagSource[]> {
-  try {
-    const response =
-      await fetch(
+  // 1. If explicit external RAG_SERVICE_URL is set, use HTTP
+  if (process.env.RAG_SERVICE_URL) {
+    try {
+      const response = await fetch(
         `${RAG_SERVICE_URL}/retrieve`,
         {
           method: 'POST',
           signal: AbortSignal.timeout(3500),
           headers: {
-            'Content-Type':
-              'application/json',
+            'Content-Type': 'application/json',
           },
-
           body: JSON.stringify({
             ...input,
-
-            limit:
-              input.limit ?? 5,
+            limit: input.limit ?? 5,
           }),
         },
       );
 
-    if (!response.ok) {
-      console.warn(
-        `[RAG] Service returned HTTP ${response.status}`,
-      );
-
-      return [];
+      if (response.ok) {
+        const data = (await response.json()) as RagResponse;
+        if (data.sources && data.sources.length > 0) {
+          return data.sources;
+        }
+      }
+    } catch (httpError) {
+      console.warn('[RAG] External service call failed, falling back to in-process:', httpError);
     }
-
-    const data =
-      (await response.json()) as RagResponse;
-
-    return (
-      data.sources ?? []
-    );
-  } catch (error) {
-    /*
-     * RAG failure must not take the
-     * entire assistant offline.
-     */
-    console.warn(
-      '[RAG] Retrieval unavailable:',
-      error,
-    );
-
-    return [];
   }
+
+  // 2. Default: In-Process RAG Retrieval (Zero-latency)
+  try {
+    const isCompiled = import.meta.url.includes('/dist/') || import.meta.url.includes('\\dist\\');
+    const ragModulePath = isCompiled ? '../../../../rag/dist/retriever.js' : '../../../../rag/src/retriever.js';
+    const ragModule = (await import(ragModulePath)) as any;
+    const result = await ragModule.retrieve({
+      query: input.query,
+      crop: input.crop,
+      state: input.state,
+      language: input.language,
+      limit: input.limit ?? 5,
+    });
+
+    // retrieve() returns a flat ChunkResult[] array, not { sources: [] }
+    const sources: any[] = Array.isArray(result) ? result : (result?.sources ?? []);
+    if (sources.length > 0) {
+      return sources.map((chunk: any, index: number) => ({
+        id: String(chunk.id ?? chunk.chunkId ?? `rag-${index}`),
+        title: chunk.title,
+        content: chunk.content,
+        source: chunk.source || 'ICAR Research Institute',
+        url: chunk.url,
+        score: chunk.score,
+        publishedAt: chunk.publishedAt,
+      }));
+    }
+  } catch (inProcessError) {
+    console.warn('[RAG] In-process retrieval notice:', inProcessError);
+  }
+
+  return [];
 }
 
 export function formatRagContext(

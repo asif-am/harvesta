@@ -137,6 +137,8 @@ await test('Safety Engine allows legitimate pest queries with statutory PPE advi
   assert(guarded.includes('protective equipment'));
 });
 
+let testAuthToken = '';
+
 await test('Auth Gateway rejects unregistered mobile number login', async () => {
   const res = await fetch('http://localhost:4000/api/v1/auth/login', {
     method: 'POST',
@@ -145,7 +147,7 @@ await test('Auth Gateway rejects unregistered mobile number login', async () => 
   });
   assert.equal(res.status, 401);
   const data = await res.json();
-  assert.equal(data.code, 'USER_NOT_FOUND');
+  assert.equal(data.code, 'INVALID_CREDENTIALS');
 });
 
 await test('Auth Gateway registers farmer and enforces PIN verification on login', async () => {
@@ -171,7 +173,7 @@ await test('Auth Gateway registers farmer and enforces PIN verification on login
   });
   assert.equal(wrongRes.status, 401);
   const wrongData = await wrongRes.json();
-  assert.equal(wrongData.code, 'INVALID_PIN');
+  assert.equal(wrongData.code, 'INVALID_CREDENTIALS');
 
   // Attempt correct PIN
   const correctRes = await fetch('http://localhost:4000/api/v1/auth/login', {
@@ -183,6 +185,101 @@ await test('Auth Gateway registers farmer and enforces PIN verification on login
   const correctData = await correctRes.json();
   assert.equal(correctData.phone, '9871122334');
   assert(correctData.token);
+  testAuthToken = correctData.token;
+});
+
+await test('Tenant isolation: blocks Tenant B from accessing or deleting Tenant A farm (BOLA/IDOR)', async () => {
+  const pA = '91' + Math.floor(10000000 + Math.random() * 90000000);
+  const pB = '92' + Math.floor(10000000 + Math.random() * 90000000);
+
+  const regA = await (await fetch('http://localhost:4000/api/v1/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: pA, pin: '1111', name: 'Tenant A Farmer', district: 'ranchi' }),
+  })).json();
+
+  const regB = await (await fetch('http://localhost:4000/api/v1/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: pB, pin: '2222', name: 'Tenant B Farmer', district: 'patna' }),
+  })).json();
+
+  const farmAId = regA.initialFarm.id;
+  const tokenA = regA.token;
+  const tokenB = regB.token;
+
+  // Tenant B attempts to read Tenant A's farm -> must return 404 or 403
+  const getRes = await fetch(`http://localhost:4000/api/v1/farms/${farmAId}`, {
+    headers: { Authorization: `Bearer ${tokenB}` },
+  });
+  assert(getRes.status === 404 || getRes.status === 403, `Expected 404/403 but got ${getRes.status}`);
+
+  // Tenant B attempts to delete Tenant A's farm -> must return 404 or 403
+  const delRes = await fetch(`http://localhost:4000/api/v1/farms/${farmAId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${tokenB}` },
+  });
+  assert(delRes.status === 404 || delRes.status === 403, `Expected 404/403 but got ${delRes.status}`);
+
+  // Verify Tenant A's farm is intact and accessible by Tenant A
+  const verifyRes = await fetch(`http://localhost:4000/api/v1/farms/${farmAId}`, {
+    headers: { Authorization: `Bearer ${tokenA}` },
+  });
+  assert.equal(verifyRes.status, 200);
+  const farmData = await verifyRes.json();
+  assert.equal(farmData.id, farmAId);
+});
+
+await test('Tenant isolation: blocks unauthenticated profile modification (BOLA/Privilege Escalation)', async () => {
+  const unauthRes = await fetch('http://localhost:4000/api/v1/auth/profile', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId: 'victim-farmer-id', name: 'Malicious Overwrite' }),
+  });
+  assert.equal(unauthRes.status, 401);
+});
+
+await test('Tenant isolation: blocks cross-tenant field mutation and crop injection', async () => {
+  const pA = '93' + Math.floor(10000000 + Math.random() * 90000000);
+  const pB = '94' + Math.floor(10000000 + Math.random() * 90000000);
+
+  const regA = await (await fetch('http://localhost:4000/api/v1/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: pA, pin: '3333', name: 'Tenant A Crop Owner', district: 'meerut' }),
+  })).json();
+
+  const regB = await (await fetch('http://localhost:4000/api/v1/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: pB, pin: '4444', name: 'Tenant B Attacker', district: 'agra' }),
+  })).json();
+
+  const farmAId = regA.initialFarm.id;
+  const tokenA = regA.token;
+  const tokenB = regB.token;
+
+  // Retrieve Field A
+  const fieldsRes = await (await fetch(`http://localhost:4000/api/v1/fields?farmId=${farmAId}`, {
+    headers: { Authorization: `Bearer ${tokenA}` },
+  })).json();
+  const fieldAId = fieldsRes.fields[0].id;
+
+  // Tenant B attempts to PATCH Field A
+  const patchRes = await fetch(`http://localhost:4000/api/v1/fields/${fieldAId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenB}` },
+    body: JSON.stringify({ name: 'Tampered Boundary' }),
+  });
+  assert(patchRes.status === 404 || patchRes.status === 403);
+
+  // Tenant B attempts to inject Crop into Farm A
+  const injectCropRes = await fetch('http://localhost:4000/api/v1/crops', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenB}` },
+    body: JSON.stringify({ farmId: farmAId, fieldId: fieldAId, name: 'Malicious Crop' }),
+  });
+  assert(injectCropRes.status === 404 || injectCropRes.status === 403);
 });
 
 // ============================================================
@@ -373,7 +470,7 @@ await test('POST /api/v1/assistant/chat delivers grounded agricultural advice', 
 
 // Clean up test farm
 if (createdFarmId) {
-  await request(`http://localhost:4000/api/v1/farms/${createdFarmId}`, { method: 'DELETE' });
+  await request(`http://localhost:4000/api/v1/farms/${createdFarmId}?ownerId=farmer-primary`, { method: 'DELETE' });
 }
 
 // ============================================================
@@ -465,7 +562,7 @@ await test('End-to-end offline queue drain syncs queued farm and field with serv
   assert.equal(fieldRes.data.farmId, realFarmId);
 
   // Clean up
-  await request(`http://localhost:4000/api/v1/farms/${realFarmId}`, { method: 'DELETE' });
+  await request(`http://localhost:4000/api/v1/farms/${realFarmId}?ownerId=farmer-offline-test`, { method: 'DELETE' });
 });
 
 // ============================================================
@@ -947,6 +1044,140 @@ await test('Unified Farm Pattern: POST /api/v1/farms auto-provisions default par
 
   // Clean up
   await request(`http://localhost:4000/api/v1/farms/${farmId}`, { method: 'DELETE' });
+});
+
+// ============================================================
+// 12. KISAN CHOUPAL & MULTI-TENANT COMMUNITY TESTS
+// ============================================================
+console.log('\n12. KISAN CHOUPAL & MULTI-TENANT COMMUNITY TESTS');
+
+let communityTestPostId = '';
+let communityTestCommentId = '';
+
+await test('GET /api/v1/community/posts confirms all existing demo comments are purged and timestamps are ISO', async () => {
+  const res = await request('http://localhost:4000/api/v1/community/posts');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+  assert(Array.isArray(res.data.posts));
+  assert(res.data.posts.length >= 4);
+
+  // Requirement 1: Delete existing comments on Kisan Choupal
+  for (const post of res.data.posts) {
+    assert.equal(post.comments.length, 0, `Post ${post.id} must have 0 comments`);
+    // Requirement 2: Fix hardcoded timestamp -> must be valid ISO 8601 date
+    assert(post.createdAt, `Post ${post.id} must have createdAt`);
+    assert(!isNaN(new Date(post.createdAt).getTime()), `createdAt must be valid date timestamp`);
+    assert(!post.createdAt.includes('अभी-अभी'), 'Timestamp must not be hardcoded static text');
+  }
+});
+
+await test('POST /api/v1/community/posts creates discussion with ISO timestamp for Farmer A', async () => {
+  const res = await request('http://localhost:4000/api/v1/community/posts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  }, {
+    title: 'टमाटर की पत्तियों में मरोडिया (Leaf Curl) रोग की रोकथाम',
+    content: 'पत्तियां ऊपर की ओर मुड़ रही हैं और सफेद मक्खी का प्रकोप दिख रहा है। कौन सा कीटनाशक उपयुक्त रहेगा?',
+    category: 'pest',
+    crop: 'Tomato',
+    authorId: 'farmer-mw13mnjx',
+    authorName: 'Asif Ahmad',
+    authorVillage: 'Irba',
+    authorState: 'Jharkhand',
+    language: 'hi',
+  });
+
+  assert.equal(res.status, 201);
+  assert.equal(res.data.ok, true);
+  assert(res.data.post.id);
+  assert.equal(res.data.post.authorId, 'farmer-mw13mnjx');
+  assert.equal(res.data.post.title, 'टमाटर की पत्तियों में मरोडिया (Leaf Curl) रोग की रोकथाम');
+  assert(!isNaN(new Date(res.data.post.createdAt).getTime()));
+  communityTestPostId = res.data.post.id;
+});
+
+await test('POST /api/v1/community/posts/:id/comments adds comment by Farmer B with ISO timestamp', async () => {
+  assert(communityTestPostId, 'Post ID must exist');
+  const res = await request(`http://localhost:4000/api/v1/community/posts/${communityTestPostId}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  }, {
+    content: 'सफेद मक्खी नियंत्रण हेतु इमिडाक्लोप्रिड 17.8% SL (0.5 मिली/लीटर) अथवा नीम तेल का छिड़काव करें।',
+    authorId: 'farmer-mw1yw1t1',
+    authorName: 'Ramesh Patel',
+  });
+
+  assert.equal(res.status, 201);
+  assert.equal(res.data.ok, true);
+  assert(res.data.comment.id);
+  assert.equal(res.data.comment.authorId, 'farmer-mw1yw1t1');
+  assert(!isNaN(new Date(res.data.comment.createdAt).getTime()));
+  communityTestCommentId = res.data.comment.id;
+});
+
+await test('Requirement 3: Multi-User Visibility — Farmer C fetches post and sees Farmer B reply', async () => {
+  assert(communityTestPostId, 'Post ID must exist');
+  // Farmer C (farmer-mw1yvn3b) queries the API
+  const res = await request(`http://localhost:4000/api/v1/community/posts/${communityTestPostId}?farmerId=farmer-mw1yvn3b`);
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+  const post = res.data.post;
+  assert.equal(post.id, communityTestPostId);
+  // Comments must be visible across different farmer accounts
+  assert.equal(post.comments.length, 1);
+  assert.equal(post.comments[0].authorName, 'Ramesh Patel');
+  assert.equal(post.comments[0].authorId, 'farmer-mw1yw1t1');
+  assert(post.comments[0].content.includes('इमिडाक्लोप्रिड'));
+});
+
+await test('POST /api/v1/community/posts/:id/like toggles like state per farmer identity', async () => {
+  assert(communityTestPostId, 'Post ID must exist');
+  const res = await request(`http://localhost:4000/api/v1/community/posts/${communityTestPostId}/like`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  }, {
+    farmerId: 'farmer-mw1yvn3b',
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+  assert.equal(res.data.isLiked, true);
+  assert(res.data.likes >= 1);
+});
+
+await test('POST /api/v1/community/posts/:id/ai-advisory delivers verified ICAR Agronomist advisory', async () => {
+  assert(communityTestPostId, 'Post ID must exist');
+  const res = await request(`http://localhost:4000/api/v1/community/posts/${communityTestPostId}/ai-advisory`, {
+    method: 'POST',
+    headers: testAuthToken ? { Authorization: `Bearer ${testAuthToken}` } : {},
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+  assert(res.data.comment);
+  assert.equal(res.data.comment.isAgronomist, true);
+  assert(res.data.comment.authorName.includes('ICAR'));
+  assert(res.data.post.isVerified, true);
+});
+
+await test('DELETE /api/v1/community/posts/:postId/comments/:commentId allows author to remove comment', async () => {
+  assert(communityTestPostId && communityTestCommentId);
+  const res = await request(
+    `http://localhost:4000/api/v1/community/posts/${communityTestPostId}/comments/${communityTestCommentId}?authorId=farmer-mw1yw1t1`,
+    { method: 'DELETE' }
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
+});
+
+await test('DELETE /api/v1/community/posts/:id allows author to remove post', async () => {
+  assert(communityTestPostId);
+  const res = await request(
+    `http://localhost:4000/api/v1/community/posts/${communityTestPostId}?authorId=farmer-mw13mnjx`,
+    { method: 'DELETE' }
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.data.ok, true);
 });
 
 // ============================================================

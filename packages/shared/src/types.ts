@@ -68,8 +68,12 @@ export type SoilTest = {
   organicCarbon?: number;
   ec?: number;
   moisture?: number;
+  npkUnit?: string;
+  notes?: string;
   testedAt?: string;
   source?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type Alert = {
@@ -117,3 +121,58 @@ export type AssistantResponse = {
     requiresExpert?: boolean;
   };
 };
+
+export type CommunityCategory = 'all' | 'pest' | 'mandi' | 'irrigation' | 'general';
+
+export interface CommunityComment {
+  id: string;
+  postId?: string;
+  authorId?: string;
+  authorName: string;
+  authorAvatar?: string;
+  content: string;
+  createdAt: string;
+  isAgronomist?: boolean;
+}
+
+export interface CommunityPost {
+  id: string;
+  authorId?: string;
+  authorName: string;
+  authorVillage?: string;
+  authorState?: string;
+  authorAvatar?: string;
+  category: 'pest' | 'mandi' | 'irrigation' | 'general';
+  title: string;
+  content: string;
+  crop?: string;
+  imageUrl?: string;
+  createdAt: string;
+  likes: number;
+  likedBy?: string[];
+  comments: CommunityComment[];
+  isVerified?: boolean;
+  language?: string;
+  isLiked?: boolean;
+}
+
+export interface UserProfile {
+  id: string;
+  phone: string;
+  pin?: string;
+  name?: string;
+  village?: string;
+  district?: string;
+  state?: string;
+  landAreaAcres?: number;
+  primaryCrop?: string;
+  soilType?: string;
+  irrigationSource?: string;
+  preferredLanguage?: string;
+  avatarIcon?: string;
+  isDemo?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type FarmerProfile = UserProfile;

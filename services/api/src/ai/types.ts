@@ -1,18 +1,4 @@
-export type SupportedLanguage =
-  | 'en'
-  | 'hi'
-  | 'bho'
-  | 'as'
-  | 'bn'
-  | 'nag'
-  | 'mr'
-  | 'ta'
-  | 'te'
-  | 'kn'
-  | 'gu'
-  | 'pa'
-  | 'ml'
-  | 'or';
+export type SupportedLanguage = 'en' | 'hi';
 
 export type InputMode =
   | 'text'

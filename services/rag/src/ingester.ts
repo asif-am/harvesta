@@ -5,15 +5,20 @@ import { addChunks, getStoreStats, hasDocument, saveStoreToDisk } from './store.
 import { seedDocuments } from './seed.js';
 import type { KnowledgeDocument, KnowledgeChunk } from './types.js';
 
+const SCRIPT_RANGES: Array<[number, number, string]> = [
+  [0x0900, 0x097f, 'hi'],
+  [0x0a80, 0x0aff, 'gu'],
+  [0x0980, 0x09ff, 'bn'],
+  [0x0b80, 0x0bff, 'ta'],
+  [0x0c00, 0x0c7f, 'te'],
+  [0x0a00, 0x0a7f, 'pa'],
+];
+
 function detectScriptLanguage(text: string): string {
   for (const ch of text) {
     const code = ch.charCodeAt(0);
-    if (code >= 0x0900 && code <= 0x097F) return 'hi';
-    if (code >= 0x0a80 && code <= 0x0aff) return 'gu';
-    if (code >= 0x0980 && code <= 0x09ff) return 'bn';
-    if (code >= 0x0b80 && code <= 0x0bff) return 'ta';
-    if (code >= 0x0c00 && code <= 0x0c7f) return 'te';
-    if (code >= 0x0a00 && code <= 0x0a7f) return 'pa';
+    const match = SCRIPT_RANGES.find(([min, max]) => code >= min && code <= max);
+    if (match) return match[2];
   }
   return 'en';
 }
@@ -43,73 +48,65 @@ function parseCsvLine(line: string): string[] {
   return result;
 }
 
+function flushIngestedChunks(chunks: KnowledgeChunk[], logMessage: string): void {
+  if (!chunks.length) return;
+  addChunks(chunks, false);
+  saveStoreToDisk();
+  console.log(logMessage);
+}
+
 export function ingestCsvAdvice(csvFilePath: string, maxRows = 1000): number {
   if (!fs.existsSync(csvFilePath)) {
     console.warn(`[RAG/Ingest] CSV dataset not found at ${csvFilePath}`);
     return 0;
   }
 
-  const content = fs.readFileSync(csvFilePath, 'utf-8');
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const lines = fs.readFileSync(csvFilePath, 'utf-8').replace(/\r\n/g, '\n').split('\n');
   if (lines.length < 2) return 0;
 
-  // Find column header mapping
   const headers = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
-  const colIndex = (name: string) => headers.indexOf(name);
-
-  const idxId = colIndex('id');
-  const idxCrop = colIndex('crop_primary');
-  const idxCategory = colIndex('category');
-  const idxQuestion = colIndex('question');
-  const idxAnswer = colIndex('answer');
-  const idxCompletion = colIndex('enhanced_completion');
-  const idxRegion = colIndex('region');
-  const idxSeason = colIndex('season');
-  const idxSoil = colIndex('soil_type');
-  const idxStage = colIndex('growth_stage');
-  const idxPractice = colIndex('farming_practice');
-  const idxSeverity = colIndex('severity');
+  const colMap = new Map(headers.map((name, idx) => [name, idx]));
+  const getCol = (cols: string[], name: string) => {
+    const idx = colMap.get(name);
+    return idx !== undefined && idx >= 0 ? cols[idx] : undefined;
+  };
 
   let ingestedCount = 0;
-  const chunksToSave: KnowledgeChunk[] = [];
-
-  // Parse remaining lines (handling multi-line CSV quotes)
   let rowIndex = 0;
   let lineIdx = 1;
+  const chunksToSave: KnowledgeChunk[] = [];
 
   while (lineIdx < lines.length && rowIndex < maxRows) {
     let rawRow = lines[lineIdx];
-    // If quotes are unmatched, accumulate subsequent lines
     while ((rawRow.match(/"/g) || []).length % 2 !== 0 && lineIdx + 1 < lines.length) {
-      lineIdx++;
-      rawRow += '\n' + lines[lineIdx];
+      rawRow += '\n' + lines[++lineIdx];
     }
     lineIdx++;
 
     const cols = parseCsvLine(rawRow);
     if (cols.length < 5) continue;
 
-    const id = cols[idxId] || `in-agri-csv-${rowIndex + 1}`;
+    const id = getCol(cols, 'id') || `in-agri-csv-${rowIndex + 1}`;
     if (hasDocument(id)) {
       rowIndex++;
       continue;
     }
 
-    const crop = cols[idxCrop] || 'general';
-    const category = cols[idxCategory] || 'agronomy';
-    const question = cols[idxQuestion]?.trim() || '';
-    const answer = cols[idxAnswer]?.trim() || cols[idxCompletion]?.trim() || '';
-    const region = cols[idxRegion] || '';
-    const season = cols[idxSeason] || '';
-    const soil = cols[idxSoil] || '';
-    const stage = cols[idxStage] || '';
-    const practice = cols[idxPractice] || '';
-    const severity = cols[idxSeverity] || '';
+    const crop = getCol(cols, 'crop_primary') || 'general';
+    const category = getCol(cols, 'category') || 'agronomy';
+    const question = getCol(cols, 'question')?.trim() || '';
+    const answer = getCol(cols, 'answer')?.trim() || getCol(cols, 'enhanced_completion')?.trim() || '';
+    const region = getCol(cols, 'region') || '';
+    const season = getCol(cols, 'season') || '';
+    const soil = getCol(cols, 'soil_type') || '';
+    const stage = getCol(cols, 'growth_stage') || '';
+    const practice = getCol(cols, 'farming_practice') || '';
+    const severity = getCol(cols, 'severity') || '';
 
     if (!answer || answer.length < 30) continue;
 
-    const lang = detectScriptLanguage(question + ' ' + answer);
-    const shortTitle = question.split('\n')[0].replace(/^\[[^\]]+\]\s*/, '').slice(0, 90) || `${crop} agronomic advice`;
+    const shortTitle =
+      question.split('\n')[0].replace(/^\[[^\]]+\]\s*/, '').slice(0, 90) || `${crop} agronomic advice`;
 
     const docContent = [
       `TOPIC: ${shortTitle}`,
@@ -118,7 +115,7 @@ export function ingestCsvAdvice(csvFilePath: string, maxRows = 1000): number {
       season ? `SEASON: ${season}` : '',
       soil ? `SOIL TYPE: ${soil}` : '',
       stage ? `GROWTH STAGE: ${stage}` : '',
-      `RECOMMENDED AGRONOMIC ACTION:`,
+      'RECOMMENDED AGRONOMIC ACTION:',
       answer,
     ].filter(Boolean).join('\n');
 
@@ -135,31 +132,27 @@ export function ingestCsvAdvice(csvFilePath: string, maxRows = 1000): number {
       soilType: soil,
       growthStage: stage,
       severity,
-      language: lang,
+      language: detectScriptLanguage(`${question} ${answer}`),
       publishedAt: '2024-2025',
       tags: [crop, category, season, soil, stage, practice, region].filter(Boolean),
     };
 
-    const chunks = chunkDocument(doc);
-    chunksToSave.push(...chunks);
+    chunksToSave.push(...chunkDocument(doc));
     ingestedCount++;
     rowIndex++;
   }
 
-  if (chunksToSave.length > 0) {
-    addChunks(chunksToSave, false);
-    saveStoreToDisk();
-    console.log(`[RAG/Ingest] Successfully ingested ${ingestedCount} documents (${chunksToSave.length} chunks) from CSV.`);
-  }
-
+  flushIngestedChunks(
+    chunksToSave,
+    `[RAG/Ingest] Successfully ingested ${ingestedCount} documents (${chunksToSave.length} chunks) from CSV.`,
+  );
   return ingestedCount;
 }
 
 export function ingestKisanvaaniQa(jsonlPath: string, maxItems = 500): number {
   if (!fs.existsSync(jsonlPath)) return 0;
 
-  const content = fs.readFileSync(jsonlPath, 'utf-8');
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const lines = fs.readFileSync(jsonlPath, 'utf-8').replace(/\r\n/g, '\n').split('\n');
   let ingested = 0;
   const chunksToSave: KnowledgeChunk[] = [];
 
@@ -170,41 +163,34 @@ export function ingestKisanvaaniQa(jsonlPath: string, maxItems = 500): number {
       const item = JSON.parse(line);
       const q = (item.question || '').trim();
       const a = (item.answers || item.answer || '').trim();
-
-      if (q.length < 15 || a.length < 35) continue;
-
       const id = `kv-qa-${i + 1}`;
-      if (hasDocument(id)) continue;
+      if (q.length < 15 || a.length < 35 || hasDocument(id)) continue;
 
-      const doc: KnowledgeDocument = {
-        id,
-        title: q.slice(0, 100),
-        source: 'Kisanvaani Verified Agricultural Q&A',
-        content: `QUESTION: ${q}\n\nRECOMMENDED PRACTICE: ${a}`,
-        category: 'general_agronomy',
-        language: detectScriptLanguage(q + ' ' + a),
-        tags: ['agronomy', 'practices', 'farming'],
-      };
-
-      const chunks = chunkDocument(doc);
-      chunksToSave.push(...chunks);
+      chunksToSave.push(
+        ...chunkDocument({
+          id,
+          title: q.slice(0, 100),
+          source: 'Kisanvaani Verified Agricultural Q&A',
+          content: `QUESTION: ${q}\n\nRECOMMENDED PRACTICE: ${a}`,
+          category: 'general_agronomy',
+          language: detectScriptLanguage(`${q} ${a}`),
+          tags: ['agronomy', 'practices', 'farming'],
+        }),
+      );
       ingested++;
     } catch {
       // ignore malformed lines
     }
   }
 
-  if (chunksToSave.length > 0) {
-    addChunks(chunksToSave, false);
-    saveStoreToDisk();
-    console.log(`[RAG/Ingest] Successfully ingested ${ingested} Q&A items from Kisanvaani.`);
-  }
-
+  flushIngestedChunks(
+    chunksToSave,
+    `[RAG/Ingest] Successfully ingested ${ingested} Q&A items from Kisanvaani.`,
+  );
   return ingested;
 }
 
 export function seedKnowledgeBase(forceReindex = false): void {
-  // If chunks already exist and not forcing, keep persistent store
   const stats = getStoreStats();
   if (!forceReindex && stats.totalChunks > 20) {
     console.log(`[RAG/Seed] Knowledge base already contains ${stats.totalChunks} chunks across ${stats.uniqueDocuments} documents.`);
@@ -212,26 +198,14 @@ export function seedKnowledgeBase(forceReindex = false): void {
   }
 
   console.log('[RAG/Seed] Initializing knowledge base indexing...');
-
-  // 1. Seed ICAR core standard documents
-  const seedChunks: KnowledgeChunk[] = [];
-  for (const doc of seedDocuments) {
-    if (!hasDocument(doc.id)) {
-      seedChunks.push(...chunkDocument(doc));
-    }
-  }
+  const seedChunks = seedDocuments.flatMap((doc) => (hasDocument(doc.id) ? [] : chunkDocument(doc)));
   if (seedChunks.length > 0) {
     addChunks(seedChunks, false);
     console.log(`[RAG/Seed] Indexed ${seedChunks.length} baseline ICAR standard chunks.`);
   }
 
-  // 2. Ingest Multilingual Indian Agri Advice CSV
-  const csvPath = path.resolve(process.cwd(), 'data/datasets/qa/indian_agri_advice_multilingual.csv');
-  ingestCsvAdvice(csvPath, 800);
-
-  // 3. Ingest Kisanvaani core agronomy QA
-  const jsonlPath = path.resolve(process.cwd(), 'data/datasets/qa/kisanvaani_qa.jsonl');
-  ingestKisanvaaniQa(jsonlPath, 300);
+  ingestCsvAdvice(path.resolve(process.cwd(), 'data/datasets/qa/indian_agri_advice_multilingual.csv'), 800);
+  ingestKisanvaaniQa(path.resolve(process.cwd(), 'data/datasets/qa/kisanvaani_qa.jsonl'), 300);
 
   saveStoreToDisk();
   const finalStats = getStoreStats();
