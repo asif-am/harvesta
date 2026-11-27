@@ -1,14 +1,9 @@
-# DESIGN.md — Farm AI Design System Specification
-> **Repository:** AI Farm Intelligence System (`ai-farming-assistant-v4`)  
-> **Status:** Canonical Design System Standard  
-> **Target Audience:** Indian Farmers & Extension Workers (Desktop + Low-End Mobile Browsers)
-
----
+# Design system
 
 ## 1. Design Philosophy & Principles
 
 1. **Utility-First & High Legibility**: Clear, high-contrast visual hierarchy (WCAG 2.1 AA compliant). Crucial agronomic data (weather alerts, soil deficiency, pesticide dosages) must be legible in bright outdoor sunlight on entry-level mobile screens.
-2. **Zero "AI Slop"**: No generic purple/cyan gradient overlays, floating animated mesh blobs, or arbitrary rounded corners. All geometry is bound to a strict 4-tier radius system and 8px spatial grid.
+2. **No decorative noise**: No purple/cyan gradient overlays, floating animated mesh blobs, or arbitrary rounded corners. All geometry is bound to a strict 4-tier radius system and 8px spatial grid.
 3. **Harmonious Agricultural Emerald Palette**: Grounded in natural emerald and foliage greens (`#059669`, `#10b981`), backed by warm, calming slate neutrals (`#f8fafc`, `#0f172a`).
 4. **Clean Iconography**: 100% `lucide-react` vector icons. Zero raw Unicode emojis (`🌾`, `🚜`, `🌧️`, `💬`, `⚡`, etc.) in buttons, navigation, table headers, or alerts. Emojis cause inconsistent platform rendering across Android/iOS/Windows.
 

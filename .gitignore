@@ -11,7 +11,7 @@ coverage/
 # Local infrastructure secrets
 infra/docker/.env
 
-# === PHASE 1.8 SECURITY EXCLUSIONS ===
+# Local data and secrets
 .env*
 **/.env
 **/.env.*

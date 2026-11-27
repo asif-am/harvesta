@@ -1,5 +1,5 @@
 {
-  "name": "ai-farming-assistant-v4",
+  "name": "harvesta",
   "private": true,
   "workspaces": [
     "apps/farmer-web",
@@ -29,11 +29,7 @@
     "typecheck": "npm run typecheck:api && npm run typecheck:rag && npm run typecheck:voice && npm run typecheck:web",
     "test": "node tests/test_suite.mjs",
     "test:live": "node tests/verify_features_live.mjs",
-    "qa": "node scripts/qa.mjs",
-    "vibe": "node .vibe/vibe-cli.js status",
-    "vibe:verify": "node .vibe/vibe-cli.js verify",
-    "vibe:audit": "node .vibe/vibe-cli.js audit",
-    "vibe:memory": "node .vibe/vibe-cli.js memory"
+    "qa": "node scripts/qa.mjs"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
